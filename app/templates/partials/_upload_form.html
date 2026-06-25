@@ -1,0 +1,60 @@
+{# Upload form partial. Lives inside #flow so HTMX can re-render it (e.g. with an
+   error) without reloading the page. On success the server swaps this out for
+   the mapping screen. #}
+
+{% if error %}
+<div class="mb-4 flex items-start gap-3 rounded-lg border border-hot/40 bg-hot/10 px-4 py-3 text-sm text-text">
+    <svg class="mt-0.5 h-5 w-5 flex-shrink-0 text-hot" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
+    </svg>
+    <span>{{ error }}</span>
+</div>
+{% endif %}
+
+<form
+    hx-post="/datasets/upload"
+    hx-target="#flow"
+    hx-swap="innerHTML"
+    hx-encoding="multipart/form-data"
+    hx-indicator="#upload-spinner"
+>
+    <label for="file"
+           class="group flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-line bg-surface px-6 py-14 text-center transition hover:border-hot/60 hover:bg-surface-2">
+        <div class="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-surface-2 group-hover:bg-hot/10">
+            <svg class="h-7 w-7 text-muted group-hover:text-hot" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                      d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
+            </svg>
+        </div>
+        <span class="font-semibold text-text">Clique para escolher um arquivo</span>
+        <span class="mt-1 text-sm text-muted">CSV de até 10 MB</span>
+        <span id="file-name" class="mt-3 font-mono text-sm text-gold"></span>
+        <input
+            id="file"
+            type="file"
+            name="file"
+            accept=".csv,text/csv"
+            class="hidden"
+            required
+            onchange="document.getElementById('file-name').textContent = this.files.length ? this.files[0].name : ''"
+        >
+    </label>
+
+    <div class="mt-6 flex items-center justify-between">
+        <span id="upload-spinner" class="htmx-indicator text-sm text-muted">
+            Lendo o arquivo...
+        </span>
+        <button type="submit"
+                class="ml-auto rounded-lg bg-hot px-6 py-2.5 font-semibold text-white transition hover:bg-hot/90">
+            Continuar
+        </button>
+    </div>
+</form>
+
+<style>
+    /* HTMX shows .htmx-indicator only while a request is in flight */
+    .htmx-indicator { opacity: 0; transition: opacity 200ms; }
+    .htmx-request .htmx-indicator,
+    .htmx-request.htmx-indicator { opacity: 1; }
+</style>

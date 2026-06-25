@@ -1,0 +1,110 @@
+{# Mapping screen — returned via HTMX into #flow after a successful upload.
+   The user sees each detected column on the left and chooses what it means on
+   the right, plus which column indicates conversion (the target).
+
+   NOTE: the form's save endpoint (persisting column_mapping) and the
+   "Treinar modelo" action are wired in step 2. The detected columns and types
+   below come from the upload flow (step 1). #}
+
+<div>
+    {% if error %}
+    <div class="mb-4 flex items-start gap-3 rounded-lg border border-hot/40 bg-hot/10 px-4 py-3 text-sm text-text">
+        <svg class="mt-0.5 h-5 w-5 flex-shrink-0 text-hot" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                  d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
+        </svg>
+        <span>{{ error }}</span>
+    </div>
+    {% endif %}
+
+    <!-- Summary of the uploaded file -->
+    <div class="mb-6 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-line bg-surface px-5 py-4">
+        <div class="flex items-center gap-2">
+            <svg class="h-5 w-5 text-success" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                      d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+            </svg>
+            <span class="font-mono text-sm text-text">{{ filename }}</span>
+        </div>
+        <span class="text-sm text-muted">{{ columns|length }} colunas</span>
+        <span class="text-sm text-muted">{{ "{:,}".format(row_count).replace(",", ".") }} linhas</span>
+    </div>
+
+    <div class="mb-6">
+        <h2 class="text-xl font-bold mb-1">Mapeie suas colunas</h2>
+        <p class="text-sm text-muted">
+            Diga o que cada coluna representa. As que não ajudam a prever conversão
+            (nome, e-mail, ID) podem ser ignoradas.
+        </p>
+    </div>
+
+    {# Form posts to the save endpoint (implemented in step 2). #}
+    <form action="/datasets/mapping" method="post">
+        <input type="hidden" name="dataset_id" value="{{ dataset_id }}">
+        <input type="hidden" name="filename" value="{{ filename }}">
+        <input type="hidden" name="row_count" value="{{ row_count }}">
+
+        <div class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+            {% for col in columns %}
+            <div class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+                <!-- Left: the detected column + its detected type -->
+                <div class="flex items-center gap-3">
+                    <span class="font-mono text-sm text-text">{{ col.name }}</span>
+                    {% if col.type == "numeric" %}
+                    <span class="rounded-full bg-cold/10 px-2 py-0.5 text-xs font-medium text-cold">número</span>
+                    {% else %}
+                    <span class="rounded-full bg-gold/10 px-2 py-0.5 text-xs font-medium text-gold">categoria</span>
+                    {% endif %}
+                </div>
+
+                <!-- Right: what this column represents -->
+                <div class="sm:w-64">
+                    <input type="hidden" name="colname__{{ loop.index0 }}" value="{{ col.name }}">
+                    <select name="role__{{ loop.index0 }}"
+                            class="w-full rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm text-text focus:border-hot focus:outline-none">
+                        <option value="numeric" {% if col.type == "numeric" %}selected{% endif %}>
+                            Usar como número
+                        </option>
+                        <option value="categorical" {% if col.type == "categorical" %}selected{% endif %}>
+                            Usar como categoria
+                        </option>
+                        <option value="ignore" {% if col.type == "ignore" %}selected{% endif %}>
+                            Ignorar esta coluna
+                        </option>
+                    </select>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+
+        <!-- Target selector — which column says the lead converted -->
+        <div class="mt-6 rounded-xl border border-hot/30 bg-hot/5 p-5">
+            <label for="target_column" class="block font-semibold text-text">
+                Qual coluna indica conversão?
+            </label>
+            <p class="mt-1 mb-3 text-sm text-muted">
+                A coluna que diz se o lead virou cliente (ex.: "converteu", "fechou", "comprou").
+                É o que o modelo vai aprender a prever.
+            </p>
+            <select id="target_column" name="target_column" required
+                    class="w-full rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm text-text focus:border-hot focus:outline-none sm:w-72">
+                <option value="" disabled {% if not target_column %}selected{% endif %}>Selecione a coluna...</option>
+                {% for col in columns %}
+                <option value="{{ col.name }}" {% if target_column is defined and col.name == target_column %}selected{% endif %}>{{ col.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="mt-8 flex items-center justify-between">
+            <a href="/datasets/upload"
+               hx-get="/datasets/upload" hx-target="body" hx-push-url="true"
+               class="text-sm text-muted hover:text-text transition">
+                ← Enviar outro arquivo
+            </a>
+            <button type="submit"
+                    class="rounded-lg bg-hot px-6 py-2.5 font-semibold text-white transition hover:bg-hot/90">
+                Treinar modelo
+            </button>
+        </div>
+    </form>
+</div>

@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+
+{% block title %}Leadlens — Cadastro{% endblock %}
+
+{% block content %}
+<div class="min-h-screen flex items-center justify-center px-4">
+
+    <!-- Subtle background glow -->
+    <div class="fixed inset-0 pointer-events-none" style="background: radial-gradient(600px 400px at 50% 30%, rgba(255,92,56,0.08), transparent 70%)"></div>
+
+    <!-- Signup card -->
+    <div class="relative w-full max-w-sm">
+
+        <!-- Logo -->
+        <div class="text-center mb-8">
+            <div class="inline-flex items-center gap-2.5 mb-3">
+                <div class="w-6 h-6 rounded-md bg-gradient-to-br from-hot to-gold relative">
+                    <div class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-ink"></div>
+                </div>
+                <span class="font-display font-extrabold text-xl tracking-tight">Leadlens</span>
+            </div>
+            <p class="text-muted text-sm">Crie sua conta grátis</p>
+        </div>
+
+        <!-- Form card -->
+        <div class="bg-surface border border-line rounded-2xl p-6 space-y-5">
+            {% if error %}
+                <div class="bg-red-500/20 border border-red-500/50 rounded-lg p-3 text-sm text-red-200">
+                    {{ error }}
+                </div>
+            {% endif %}
+
+            <form method="post" action="/cadastro" class="space-y-5">
+                <!-- Email -->
+                <div>
+                    <label class="block text-sm text-muted mb-1.5">E-mail</label>
+                    <input type="email" name="email" placeholder="voce@empresa.com.br" required
+                           class="w-full bg-surface-2 border border-line rounded-lg px-4 py-2.5 text-sm
+                                  placeholder-muted/60 focus:border-hot focus:outline-none transition">
+                </div>
+
+                <!-- Password -->
+                <div>
+                    <label class="block text-sm text-muted mb-1.5">Senha</label>
+                    <input type="password" name="password" placeholder="••••••••" required minlength="6"
+                           class="w-full bg-surface-2 border border-line rounded-lg px-4 py-2.5 text-sm
+                                  placeholder-muted/60 focus:border-hot focus:outline-none transition">
+                    <p class="text-xs text-muted mt-1">Mínimo 6 caracteres</p>
+                </div>
+
+                <!-- Confirm password -->
+                <div>
+                    <label class="block text-sm text-muted mb-1.5">Confirme a senha</label>
+                    <input type="password" name="password_confirm" placeholder="••••••••" required minlength="6"
+                           class="w-full bg-surface-2 border border-line rounded-lg px-4 py-2.5 text-sm
+                                  placeholder-muted/60 focus:border-hot focus:outline-none transition">
+                </div>
+
+                <!-- Submit -->
+                <button type="submit" class="w-full bg-hot hover:bg-hot/90 text-white font-semibold py-2.5 rounded-lg
+                               transition shadow-lg shadow-hot/30 hover:shadow-hot/50">
+                    Criar conta
+                </button>
+            </form>
+
+            <!-- Login link -->
+            <p class="text-center text-sm text-muted">
+                Já tem conta?
+                <a href="/" class="text-hot hover:underline">Faça login</a>
+            </p>
+        </div>
+
+        <!-- Footer -->
+        <p class="text-center text-xs text-muted/60 mt-6">
+            Feito com ♥ no Brasil
+        </p>
+    </div>
+</div>
+{% endblock %}

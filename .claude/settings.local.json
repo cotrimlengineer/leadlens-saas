@@ -1,0 +1,41 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(Get-ChildItem -Recurse -Depth 3 \"C:\\\\Users\\\\guimaligno\\\\Desktop\\\\leadlens-saas\")",
+      "Bash(Select-Object FullName)",
+      "Bash(Sort-Object FullName)",
+      "Bash(python3 *)",
+      "Bash(pip install *)",
+      "Bash(python *)",
+      "Bash(curl -s -o /dev/null -w \"GET /datasets/upload -> %{http_code}\\\\n\" http://127.0.0.1:8000/datasets/upload)",
+      "Bash(curl -s -o /dev/null -w \"GET /health -> %{http_code}\\\\n\" http://127.0.0.1:8000/health)",
+      "Bash(curl -s -o /tmp/resp.html -w \"%{http_code}\\\\n\" -F \"file=@/tmp/leads_test.csv;type=text/csv\" http://127.0.0.1:8000/datasets/upload)",
+      "Read(//tmp/**)",
+      "Bash(curl -s -m 5 -o /dev/null -w \"%{http_code}\\\\n\" http://127.0.0.1:8000/health)",
+      "Bash(curl -s -m 10 -o /tmp/resp.html -w \"%{http_code}\\\\n\" -F \"file=@/tmp/leads_test.csv;type=text/csv\" http://127.0.0.1:8000/datasets/upload)",
+      "Bash(curl -v -m 10 -F \"file=@/tmp/leads_test.csv;type=text/csv\" http://127.0.0.1:8000/datasets/upload)",
+      "Bash(cygpath -w \"$\\(pwd\\)/leads_test.csv\")",
+      "Bash(curl -s -m 10 -o resp.html -w '%{http_code}\\\\n' -F 'file=@__TRACKED_VAR__;type=text/csv' http://127.0.0.1:8000/datasets/upload)",
+      "Bash(unset DATABASE_URL)",
+      "Bash(alembic init *)",
+      "Bash(alembic revision *)",
+      "Bash(alembic upgrade *)",
+      "Bash(uvicorn app.main:app --port 8000)",
+      "Bash(curl -s -o /dev/null http://127.0.0.1:8000/health)",
+      "Bash(break)",
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\\\\n\" http://127.0.0.1:8000/health)",
+      "Bash(curl -s -o /dev/null -w \"status=%{http_code} location=%{redirect_url}\\\\n\" http://127.0.0.1:8000/dashboard)",
+      "Bash(curl -s -D - -o /dev/null -H \"HX-Request: true\" http://127.0.0.1:8000/dashboard)",
+      "Bash(curl -s -o /dev/null -w \"/datasets/upload   -> %{http_code} %{redirect_url}\\\\n\" http://127.0.0.1:8000/datasets/upload)",
+      "Bash(curl -s -o /dev/null -w \"/datasets/mapping  -> %{http_code} %{redirect_url}\\\\n\" -X POST http://127.0.0.1:8000/datasets/mapping)",
+      "Bash(curl -s -o /dev/null -w \"/dashboard         -> %{http_code} %{redirect_url}\\\\n\" http://127.0.0.1:8000/dashboard)",
+      "Bash(curl -s -o /dev/null -w \"/ \\(login\\)          -> %{http_code}\\\\n\" http://127.0.0.1:8000/)",
+      "Bash(curl -s -o /dev/null -w \"/cadastro          -> %{http_code}\\\\n\" http://127.0.0.1:8000/cadastro)",
+      "Bash(echo \"EXIT CODE: $?\")",
+      "Bash(uvicorn app.main:app --port 8000 --host 127.0.0.1)",
+      "Bash(curl -s -o /dev/null -w \"health: %{http_code}\\\\n\" http://127.0.0.1:8000/health)",
+      "Bash(curl -s -o /dev/null -w \"login \\(/\\): %{http_code}\\\\n\" http://127.0.0.1:8000/)",
+      "Bash(curl -s -o /dev/null -w \"dashboard sem login \\(espera 303→/\\): %{http_code}\\\\n\" http://127.0.0.1:8000/dashboard)"
+    ]
+  }
+}

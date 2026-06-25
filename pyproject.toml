@@ -1,0 +1,63 @@
+[tool.setuptools.packages.find]
+include = ["app*", "engine*"]
+
+[project]
+name = "leadlens-saas"
+version = "0.1.0"
+description = "Lead scoring SaaS with explainability (XAI) for the Brazilian market"
+requires-python = ">=3.11"
+
+dependencies = [
+    # --- Web ---
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.34",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.9",   # file uploads
+
+    # --- Database ---
+    "sqlalchemy[asyncio]>=2.0",
+    "asyncpg>=0.30",             # async PostgreSQL driver
+    "alembic>=1.14",             # migrations
+
+    # --- Auth ---
+    "supabase>=2.0",             # Supabase Python client
+    "python-jose[cryptography]>=3.3",  # JWT decoding
+
+    # --- ML engine (reused from template) ---
+    "scikit-learn>=1.6",
+    "shap>=0.46",
+    "pandas>=2.2",
+    "numpy>=2.1",
+    "joblib>=1.4",
+
+    # --- AI explanation ---
+    "google-generativeai>=0.8",  # Gemini Pro
+
+    # --- Payments ---
+    "mercadopago>=2.2",
+
+    # --- Config ---
+    "pydantic-settings>=2.6",
+
+    # --- Utils ---
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "httpx>=0.28",               # async test client
+    "ruff>=0.8",                 # linter + formatter
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

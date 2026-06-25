@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+
+{% block title %}Leadlens — Dashboard{% endblock %}
+
+{% block content %}
+<div class="min-h-screen bg-ink">
+    <!-- Navigation bar -->
+    <nav class="border-b border-line bg-surface">
+        <div class="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <div class="w-6 h-6 rounded-md bg-gradient-to-br from-hot to-gold relative">
+                    <div class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-ink"></div>
+                </div>
+                <span class="font-display font-extrabold text-lg">Leadlens</span>
+            </div>
+            <a href="/auth/logout" class="text-sm text-muted hover:text-text transition">Sair</a>
+        </div>
+    </nav>
+
+    <!-- Main content -->
+    <div class="max-w-7xl mx-auto px-6 py-8">
+        {% if saved %}
+        <div class="mb-6 flex items-center gap-3 rounded-lg border border-success/40 bg-success/10 px-4 py-3 text-sm text-text">
+            <svg class="h-5 w-5 flex-shrink-0 text-success" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+            </svg>
+            <span>Dataset e mapeamento salvos com sucesso! O treino do modelo é o próximo passo.</span>
+        </div>
+        {% endif %}
+
+        {% if treinando %}
+        <div class="mb-6 flex items-center gap-3 rounded-lg border border-gold/40 bg-gold/10 px-4 py-3 text-sm text-text">
+            <svg class="h-5 w-5 flex-shrink-0 animate-spin text-gold" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.37 0 0 5.37 0 12h4z"></path>
+            </svg>
+            <span>Treino iniciado! O modelo está sendo treinado em segundo plano. Isso leva alguns instantes — atualize a página em breve.</span>
+        </div>
+        {% endif %}
+
+        <div class="mb-8">
+            <h1 class="text-3xl font-bold mb-2">Bem-vindo ao Leadlens</h1>
+            <p class="text-muted">Comece enviando um CSV de leads para treinar seu primeiro modelo</p>
+        </div>
+
+        <!-- Quick actions -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+            <a href="/datasets/upload" class="bg-surface border border-line rounded-lg p-6 hover:border-hot transition">
+                <div class="w-10 h-10 rounded-lg bg-hot/10 flex items-center justify-center mb-3">
+                    <svg class="w-5 h-5 text-hot" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+                    </svg>
+                </div>
+                <h3 class="font-semibold mb-1">Novo dataset</h3>
+                <p class="text-sm text-muted">Faça upload de um CSV</p>
+            </a>
+
+            <div class="bg-surface border border-line rounded-lg p-6">
+                <div class="w-10 h-10 rounded-lg bg-gold/10 flex items-center justify-center mb-3">
+                    <svg class="w-5 h-5 text-gold" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                    </svg>
+                </div>
+                <h3 class="font-semibold mb-1">Modelos</h3>
+                <p class="text-sm text-muted">0 modelos treinados</p>
+            </div>
+
+            <div class="bg-surface border border-line rounded-lg p-6">
+                <div class="w-10 h-10 rounded-lg bg-cold/10 flex items-center justify-center mb-3">
+                    <svg class="w-5 h-5 text-cold" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path>
+                    </svg>
+                </div>
+                <h3 class="font-semibold mb-1">Leads pontuados</h3>
+                <p class="text-sm text-muted">0 leads</p>
+            </div>
+        </div>
+
+        {% if active_model %}
+        <!-- Scoring panel: there's a trained model, so we can rank leads. -->
+        <div class="mb-6 flex items-center justify-between rounded-xl border border-line bg-surface px-6 py-5">
+            <div>
+                <h3 class="font-semibold">Leads ranqueados</h3>
+                <p class="text-sm text-muted">Pontue seus leads com o modelo ativo e veja do mais quente ao mais frio.</p>
+            </div>
+            <button hx-post="/scoring/run" hx-target="#scores" hx-swap="innerHTML" hx-indicator="#scoring-spinner"
+                    class="inline-flex items-center gap-2 rounded-lg bg-hot px-5 py-2.5 font-semibold text-white transition hover:bg-hot/90">
+                <svg id="scoring-spinner" class="htmx-indicator h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.37 0 0 5.37 0 12h4z"></path>
+                </svg>
+                Pontuar leads
+            </button>
+        </div>
+
+        <div id="scores">
+            {% if leads %}
+                {% include "partials/_scores_table.html" %}
+            {% else %}
+            <div class="rounded-2xl border border-line bg-surface p-10 text-center text-muted">
+                Clique em <span class="text-text font-medium">Pontuar leads</span> para gerar o ranking.
+            </div>
+            {% endif %}
+        </div>
+
+        {% else %}
+        <!-- Empty state -->
+        <div class="bg-surface border border-line rounded-2xl p-12 text-center">
+            <div class="w-16 h-16 rounded-full bg-surface-2 flex items-center justify-center mx-auto mb-4">
+                <svg class="w-8 h-8 text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                </svg>
+            </div>
+            <h3 class="text-lg font-semibold mb-2">Nenhum dataset ainda</h3>
+            <p class="text-muted mb-6">Comece enviando um CSV com seus leads para treinar um modelo de scoring</p>
+            <a href="/datasets/upload" class="inline-block bg-hot hover:bg-hot/90 text-white font-semibold px-6 py-2.5 rounded-lg transition">
+                Enviar CSV
+            </a>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
