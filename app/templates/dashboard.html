@@ -2,6 +2,11 @@
 
 {% block title %}Leadlens — Dashboard{% endblock %}
 
+{% block head %}
+<!-- Chart.js via CDN (no build step, matches the Tailwind-CDN approach) -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+{% endblock %}
+
 {% block content %}
 <div class="min-h-screen bg-ink">
     <!-- Navigation bar -->
@@ -29,12 +34,17 @@
         {% endif %}
 
         {% if treinando %}
-        <div class="mb-6 flex items-center gap-3 rounded-lg border border-gold/40 bg-gold/10 px-4 py-3 text-sm text-text">
+        <!-- Polls /scoring/status until the background training finishes (or fails). -->
+        <div id="training-status"
+             hx-get="/scoring/status?dataset_id={{ treinando }}"
+             hx-trigger="load delay:2s"
+             hx-swap="outerHTML"
+             class="mb-6 flex items-center gap-3 rounded-lg border border-gold/40 bg-gold/10 px-4 py-3 text-sm text-text">
             <svg class="h-5 w-5 flex-shrink-0 animate-spin text-gold" fill="none" viewBox="0 0 24 24">
                 <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                 <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.37 0 0 5.37 0 12h4z"></path>
             </svg>
-            <span>Treino iniciado! O modelo está sendo treinado em segundo plano. Isso leva alguns instantes — atualize a página em breve.</span>
+            <span>Treinando seu modelo… isso leva alguns instantes. Pode deixar essa página aberta.</span>
         </div>
         {% endif %}
 
@@ -61,8 +71,8 @@
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
                     </svg>
                 </div>
-                <h3 class="font-semibold mb-1">Modelos</h3>
-                <p class="text-sm text-muted">0 modelos treinados</p>
+                <h3 class="font-semibold mb-1">Modelo</h3>
+                <p class="text-sm text-muted">{% if active_model %}1 modelo ativo{% else %}nenhum treinado ainda{% endif %}</p>
             </div>
 
             <div class="bg-surface border border-line rounded-lg p-6">
@@ -72,7 +82,7 @@
                     </svg>
                 </div>
                 <h3 class="font-semibold mb-1">Leads pontuados</h3>
-                <p class="text-sm text-muted">0 leads</p>
+                <p class="text-sm text-muted">{{ total }} leads</p>
             </div>
         </div>
 
@@ -101,6 +111,12 @@
                 Clique em <span class="text-text font-medium">Pontuar leads</span> para gerar o ranking.
             </div>
             {% endif %}
+        </div>
+
+        {% elif treinando %}
+        <!-- First model is training; the banner above polls and reloads when ready. -->
+        <div class="rounded-2xl border border-line bg-surface p-10 text-center text-muted">
+            Seu primeiro modelo está sendo treinado. Os resultados aparecem aqui assim que terminar.
         </div>
 
         {% else %}

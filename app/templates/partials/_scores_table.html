@@ -1,8 +1,9 @@
-{# Ranked leads table — returned by POST /scoring/run (HTMX) and also rendered
-   on the dashboard when a previous scoring already exists.
+{# Results area: summary cards + a Lista/Gráfico toggle.
 
-   Each `lead` is: {lead_data: {col: val}, score: 0..1, label: hot|warm|cold,
-   top_drivers: [{feature, value, impact, direction}, ...]}. #}
+   Rendered both on the dashboard (server-side include) and returned by
+   POST /scoring/run (HTMX swap into #results). Expects: leads (first page),
+   total, counts{hot,warm,cold}, metrics, global_drivers, start_rank,
+   next_offset, has_more. #}
 
 {% if error %}
 <div class="flex items-start gap-3 rounded-lg border border-hot/40 bg-hot/10 px-4 py-3 text-sm text-text">
@@ -30,60 +31,109 @@
     </div>
 </div>
 
-<div class="mb-3 flex items-center justify-between text-sm text-muted">
-    <span>Mostrando {{ leads|length }} de {{ total }} leads, do mais quente ao mais frio</span>
+<!-- Lista / Gráfico toggle -->
+<div class="mb-4 flex items-center justify-between">
+    <div class="inline-flex rounded-lg border border-line bg-surface p-1">
+        <button id="btn-lista" onclick="leadlensShowView('lista')"
+                class="rounded-md bg-surface-2 px-4 py-1.5 text-sm font-medium text-text transition">Lista</button>
+        <button id="btn-grafico" onclick="leadlensShowView('grafico')"
+                class="rounded-md px-4 py-1.5 text-sm font-medium text-muted transition">Gráfico</button>
+    </div>
     {% if metrics and metrics.roc_auc is not none %}
-    <span class="font-mono">qualidade do modelo (ROC-AUC): {{ "%.2f"|format(metrics.roc_auc) }}</span>
+    <span class="font-mono text-sm text-muted">qualidade (ROC-AUC): {{ "%.2f"|format(metrics.roc_auc) }}</span>
     {% endif %}
 </div>
 
-<div class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
-    {% for lead in leads %}
-    <details class="group">
-        <summary class="flex cursor-pointer items-center gap-4 px-5 py-3 hover:bg-surface-2 list-none">
-            <!-- Rank -->
-            <span class="w-6 font-mono text-sm text-muted">{{ loop.index }}</span>
-
-            <!-- Label badge -->
-            {% if lead.label == "hot" %}
-            <span class="w-16 rounded-full bg-hot/15 px-2 py-0.5 text-center text-xs font-semibold text-hot">quente</span>
-            {% elif lead.label == "warm" %}
-            <span class="w-16 rounded-full bg-gold/15 px-2 py-0.5 text-center text-xs font-semibold text-gold">morno</span>
-            {% else %}
-            <span class="w-16 rounded-full bg-cold/15 px-2 py-0.5 text-center text-xs font-semibold text-cold">frio</span>
-            {% endif %}
-
-            <!-- Lead identity: first few fields of the original row -->
-            <span class="flex-1 truncate text-sm text-text">
-                {% for key, value in lead.lead_data.items() %}{% if loop.index <= 3 %}<span class="text-muted">{{ key }}:</span> {{ value }}{% if not loop.last and loop.index < 3 %} · {% endif %}{% endif %}{% endfor %}
-            </span>
-
-            <!-- Score -->
-            <span class="font-mono text-sm font-semibold text-text">{{ "%.0f"|format(lead.score * 100) }}%</span>
-            <svg class="h-4 w-4 text-muted transition group-open:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
-            </svg>
-        </summary>
-
-        <!-- Why this score? -->
-        <div class="border-t border-line bg-surface-2 px-5 py-4">
-            <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Por que esse score?</p>
-            <ul class="space-y-1.5">
-                {% for d in lead.top_drivers %}
-                <li class="flex items-center gap-2 text-sm">
-                    {% if d.direction == "aumenta" %}
-                    <span class="text-success">▲</span>
-                    {% else %}
-                    <span class="text-hot">▼</span>
-                    {% endif %}
-                    <span class="text-text">{{ d.feature }}</span>
-                    <span class="text-muted">= {{ d.value }}</span>
-                    <span class="text-muted">({{ d.direction }} a chance de conversão)</span>
-                </li>
-                {% endfor %}
-            </ul>
+<!-- LISTA -->
+<div id="view-lista">
+    <div class="mb-2 text-sm text-muted">Mostrando do mais quente ao mais frio · {{ total }} leads no total</div>
+    <div class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+        <div id="lead-rows" class="divide-y divide-line">
+            {% include "partials/_scores_rows.html" %}
         </div>
-    </details>
-    {% endfor %}
+    </div>
 </div>
+
+<!-- GRÁFICO -->
+<div id="view-grafico" class="hidden">
+    <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div class="rounded-xl border border-line bg-surface p-5">
+            <h4 class="mb-3 text-sm font-semibold text-text">Distribuição dos leads</h4>
+            <div class="mx-auto" style="max-width: 280px;"><canvas id="donut-chart"></canvas></div>
+        </div>
+        <div class="rounded-xl border border-line bg-surface p-5">
+            <h4 class="mb-1 text-sm font-semibold text-text">O que mais influencia a conversão</h4>
+            <p class="mb-3 text-xs text-muted">Impacto médio de cada característica nos scores (SHAP).</p>
+            <canvas id="factors-chart" height="200"></canvas>
+        </div>
+    </div>
+</div>
+
+<script type="application/json" id="chart-data">{{ {"counts": counts, "drivers": global_drivers} | tojson }}</script>
+<script>
+(function () {
+    window.leadlensInitCharts = function () {
+        if (typeof Chart === "undefined") return;
+        var el = document.getElementById("chart-data");
+        if (!el) return;
+        var data = JSON.parse(el.textContent);
+
+        var donut = document.getElementById("donut-chart");
+        if (donut && !donut.dataset.init) {
+            donut.dataset.init = "1";
+            new Chart(donut, {
+                type: "doughnut",
+                data: {
+                    labels: ["Quentes", "Mornos", "Frios"],
+                    datasets: [{
+                        data: [data.counts.hot, data.counts.warm, data.counts.cold],
+                        backgroundColor: ["#FF5C38", "#FFC24B", "#5E8BFF"],
+                        borderWidth: 0
+                    }]
+                },
+                options: { cutout: "62%", plugins: { legend: { labels: { color: "#ECEEF4" } } } }
+            });
+        }
+
+        var bar = document.getElementById("factors-chart");
+        if (bar && !bar.dataset.init) {
+            bar.dataset.init = "1";
+            new Chart(bar, {
+                type: "bar",
+                data: {
+                    labels: data.drivers.map(function (d) { return d.feature; }),
+                    datasets: [{
+                        data: data.drivers.map(function (d) { return d.importance; }),
+                        backgroundColor: "#FF5C38",
+                        borderRadius: 4
+                    }]
+                },
+                options: {
+                    indexAxis: "y",
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { ticks: { color: "#878E9F" }, grid: { color: "#252B3A" } },
+                        y: { ticks: { color: "#ECEEF4" }, grid: { display: false } }
+                    }
+                }
+            });
+        }
+    };
+
+    window.leadlensShowView = function (v) {
+        var l = document.getElementById("view-lista"), g = document.getElementById("view-grafico");
+        var bl = document.getElementById("btn-lista"), bg = document.getElementById("btn-grafico");
+        if (!l || !g) return;
+        l.classList.toggle("hidden", v !== "lista");
+        g.classList.toggle("hidden", v !== "grafico");
+        bl.classList.toggle("bg-surface-2", v === "lista");
+        bl.classList.toggle("text-text", v === "lista");
+        bl.classList.toggle("text-muted", v !== "lista");
+        bg.classList.toggle("bg-surface-2", v === "grafico");
+        bg.classList.toggle("text-text", v === "grafico");
+        bg.classList.toggle("text-muted", v !== "grafico");
+        if (v === "grafico") window.leadlensInitCharts();
+    };
+})();
+</script>
 {% endif %}

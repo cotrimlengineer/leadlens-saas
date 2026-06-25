@@ -280,4 +280,5 @@ async def save_mapping(
     background_tasks.add_task(run_training, dataset.id)
 
     # Post/Redirect/Get: a refresh after saving won't re-submit the form.
-    return RedirectResponse(url="/dashboard?treinando=1", status_code=303)
+    # Pass the dataset id so the dashboard can poll THIS training's progress.
+    return RedirectResponse(url=f"/dashboard?treinando={dataset.id}", status_code=303)

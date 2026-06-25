@@ -65,6 +65,9 @@ class MLModel(Base):
     artifact_path: Mapped[str] = mapped_column(String, nullable=False)
     metrics: Mapped[dict | None] = mapped_column(JSONB)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Lifecycle of the background training job: 'training' | 'ready' | 'failed'.
+    # Lets the dashboard show "treinando…/concluído/falhou" instead of guessing.
+    status: Mapped[str] = mapped_column(String, default="ready", server_default="ready")
     trained_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     # Relationships

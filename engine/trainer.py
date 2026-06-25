@@ -167,8 +167,11 @@ def _dump_artifact(pipeline: object, path: Path) -> None:
 async def run_training(dataset_id: uuid.UUID) -> None:
     """Background entrypoint: train + persist a model for one dataset.
 
-    Errors are logged, not raised — there's no HTTP request to return them to.
-    On success the new MLModel is the tenant's only active model.
+    Creates the MLModel row up front with status='training' so the dashboard can
+    poll and show progress, then flips it to 'ready' (and activates it) on success
+    or 'failed' on error. Errors are logged, never raised — there's no HTTP request
+    to return them to. The previous active model stays active until the new one is
+    ready, so scoring keeps working during a retrain.
     """
     # Imported here (not at module top) so the pure ML tests don't boot the DB.
     from sqlalchemy import select, update
@@ -177,49 +180,59 @@ async def run_training(dataset_id: uuid.UUID) -> None:
     from app.models import Dataset, MLModel
 
     async with async_session() as session:
-        try:
-            result = await session.execute(select(Dataset).where(Dataset.id == dataset_id))
-            dataset = result.scalar_one_or_none()
-            if dataset is None:
-                logger.error("Treino abortado: dataset %s não encontrado.", dataset_id)
-                return
+        result = await session.execute(select(Dataset).where(Dataset.id == dataset_id))
+        dataset = result.scalar_one_or_none()
+        if dataset is None:
+            logger.error("Treino abortado: dataset %s não encontrado.", dataset_id)
+            return
 
-            tenant_id = dataset.tenant_id
+        tenant_id = dataset.tenant_id
+        model_id = uuid.uuid4()
+        artifact = model_artifact_path(tenant_id, model_id)
+
+        # Mark "training" before the heavy work so the UI has something to poll.
+        model = MLModel(
+            id=model_id,
+            tenant_id=tenant_id,
+            dataset_id=dataset_id,
+            artifact_path=to_relpath(artifact),
+            status="training",
+            is_active=False,
+        )
+        session.add(model)
+        await session.commit()
+
+        try:
             csv_path = dataset_csv_path(tenant_id, dataset_id)
             try:
                 df = await run_in_threadpool(load_dataset_csv, csv_path)
             except FileNotFoundError:
                 logger.error(
-                    "Treino abortado: CSV ausente para dataset %s em %s "
-                    "(disco efêmero?). Usuário precisa reenviar.",
+                    "Treino falhou: CSV ausente para dataset %s em %s (disco efêmero?).",
                     dataset_id, csv_path,
                 )
+                model.status = "failed"
+                await session.commit()
                 return
 
             pipeline, metrics = await run_in_threadpool(
                 train_pipeline, df, dataset.column_mapping, dataset.target_column
             )
-
-            model_id = uuid.uuid4()
-            artifact = model_artifact_path(tenant_id, model_id)
             await run_in_threadpool(_dump_artifact, pipeline, artifact)
 
-            # Only one active model per tenant — deactivate the old one first.
+            # Success: this becomes the tenant's only active model.
             await session.execute(
                 update(MLModel)
-                .where(MLModel.tenant_id == tenant_id, MLModel.is_active.is_(True))
+                .where(
+                    MLModel.tenant_id == tenant_id,
+                    MLModel.is_active.is_(True),
+                    MLModel.id != model_id,
+                )
                 .values(is_active=False)
             )
-            session.add(
-                MLModel(
-                    id=model_id,
-                    tenant_id=tenant_id,
-                    dataset_id=dataset_id,
-                    artifact_path=to_relpath(artifact),
-                    metrics=metrics,
-                    is_active=True,
-                )
-            )
+            model.metrics = metrics
+            model.status = "ready"
+            model.is_active = True
             await session.commit()
             logger.info(
                 "Treino concluído: model=%s tenant=%s métricas=%s",
@@ -227,4 +240,9 @@ async def run_training(dataset_id: uuid.UUID) -> None:
             )
         except Exception:
             await session.rollback()
+            # rollback discarded our in-session changes; re-mark as failed cleanly.
+            await session.execute(
+                update(MLModel).where(MLModel.id == model_id).values(status="failed")
+            )
+            await session.commit()
             logger.exception("Falha no treino do dataset %s.", dataset_id)

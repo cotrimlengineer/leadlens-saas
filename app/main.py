@@ -147,13 +147,15 @@ async def dashboard(
     db: AsyncSession = Depends(get_db),
 ):
     saved = request.query_params.get("saved")
-    treinando = request.query_params.get("treinando")
+    treinando = request.query_params.get("treinando")  # the dataset_id being trained
 
-    # Active model (drives whether we show the "Pontuar leads" action).
+    # Active model = the ready one we score with (drives the "Pontuar leads" panel).
     active_model = (
         await db.execute(
             select(MLModel).where(
-                MLModel.tenant_id == tenant.id, MLModel.is_active.is_(True)
+                MLModel.tenant_id == tenant.id,
+                MLModel.is_active.is_(True),
+                MLModel.status == "ready",
             )
         )
     ).scalar_one_or_none()
@@ -162,6 +164,7 @@ async def dashboard(
     leads = None
     total = 0
     counts = {"hot": 0, "warm": 0, "cold": 0}
+    global_drivers = []
     if active_model is not None:
         rows = (
             await db.execute(
@@ -192,6 +195,7 @@ async def dashboard(
             for label, n in count_rows:
                 counts[label] = n
             total = sum(counts.values())
+            global_drivers = (active_model.metrics or {}).get("global_drivers", [])
 
     return templates.TemplateResponse(
         "dashboard.html",
@@ -204,5 +208,10 @@ async def dashboard(
             "leads": leads,
             "total": total,
             "counts": counts,
+            "global_drivers": global_drivers,
+            "metrics": (active_model.metrics if active_model else {}) or {},
+            "start_rank": 0,
+            "next_offset": 50,
+            "has_more": total > 50,
         },
     )
