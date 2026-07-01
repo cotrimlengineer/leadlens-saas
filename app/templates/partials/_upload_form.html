@@ -12,6 +12,42 @@
 </div>
 {% endif %}
 
+<!-- What a good file looks like — orient the user before they upload -->
+<div class="mb-6 rounded-xl border border-line bg-surface px-5 py-4">
+    <p class="mb-2 flex items-center gap-2 text-sm font-semibold text-text">
+        <svg class="h-4 w-4 text-cold" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+        </svg>
+        Como deve ser o seu arquivo
+    </p>
+    <ul class="space-y-1.5 text-sm text-muted">
+        <li class="flex items-start gap-2">
+            <span class="mt-0.5 text-cold">•</span>
+            <span><span class="text-text">Uma linha por lead</span> — cada linha é um contato/empresa.</span>
+        </li>
+        <li class="flex items-start gap-2">
+            <span class="mt-0.5 text-cold">•</span>
+            <span>Uma coluna indicando <span class="text-text">quem converteu</span> — com dois valores,
+            como <span class="font-mono text-text">sim/não</span> ou <span class="font-mono text-text">1/0</span>
+            (ex.: "fechou", "converteu").</span>
+        </li>
+        <li class="flex items-start gap-2">
+            <span class="mt-0.5 text-cold">•</span>
+            <span>A primeira linha deve ser o <span class="text-text">cabeçalho</span> (o nome de cada coluna).</span>
+        </li>
+    </ul>
+    <div class="mt-3 flex items-center gap-2 border-t border-line pt-3">
+        <a href="/static/exemplo_leads.csv" download
+           class="inline-flex items-center gap-1.5 text-sm font-medium text-cold transition hover:underline">
+            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+            </svg>
+            Baixar CSV de exemplo
+        </a>
+        <span class="text-sm text-muted">— veja o formato ideal com 60 leads de demonstração.</span>
+    </div>
+</div>
+
 <form
     hx-post="/datasets/upload"
     hx-target="#flow"
@@ -39,6 +75,18 @@
             required
             onchange="document.getElementById('file-name').textContent = this.files.length ? this.files[0].name : ''"
         >
+    </label>
+
+    <!-- Privacy / LGPD notice + required consent before any personal data is sent -->
+    <label class="mt-6 flex cursor-pointer items-start gap-3 rounded-lg border border-line bg-surface px-4 py-3 text-sm text-muted">
+        <input type="checkbox" name="consent" value="1" required
+               class="mt-0.5 h-4 w-4 flex-shrink-0 rounded border-line bg-surface-2 accent-hot">
+        <span>
+            Confirmo que tenho base legal para tratar estes dados e que sou responsável
+            por eles. Envio apenas o necessário para o scoring e <span class="text-text">não incluí
+            dados sensíveis</span> (saúde, biometria, origem racial, religião, etc.) sem necessidade.
+            Você pode apagar tudo a qualquer momento.
+        </span>
     </label>
 
     <div class="mt-6 flex items-center justify-between">

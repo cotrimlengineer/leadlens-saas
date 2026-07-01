@@ -42,6 +42,14 @@ class Dataset(Base):
     tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
     filename: Mapped[str] = mapped_column(String, nullable=False)
     column_mapping: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    # Friendly per-column display names chosen on the mapping screen
+    # ({col_name: "Carros vendidos"}). Display-only — the ML engine never reads
+    # this. Nullable so datasets saved before this feature still load.
+    column_labels: Mapped[dict | None] = mapped_column(JSONB)
+    # Which column identifies a lead in the ranking (e.g. "nome"/"email"). Data
+    # minimization (LGPD art. 6, II): we persist only THIS column per scored lead,
+    # not the whole row. Nullable — if unset, scored leads are shown by position.
+    identifier_column: Mapped[str | None] = mapped_column(String)
     target_column: Mapped[str] = mapped_column(String, nullable=False)
     row_count: Mapped[int | None] = mapped_column(Integer)
     # Project-relative path to the saved CSV on disk (hybrid storage, passo 4).

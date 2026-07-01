@@ -69,6 +69,17 @@ def _binarize_target(series: pd.Series) -> pd.Series:
     return series.astype(str).str.strip().str.lower().isin(POSITIVE_TOKENS).astype(int)
 
 
+def has_two_outcomes(series: pd.Series) -> bool:
+    """True if the target column yields BOTH outcomes (converted / not) after
+    binarization — i.e. a classifier can actually learn from it.
+
+    Used for an early, friendly check at mapping time: a continuous column (a
+    value, a count) or a constant column collapses to a single class and can't
+    train a model. Catching it up front beats failing deep in the background.
+    """
+    return _binarize_target(series.dropna()).nunique() >= 2
+
+
 def train_pipeline(
     df: pd.DataFrame,
     column_mapping: dict[str, str],

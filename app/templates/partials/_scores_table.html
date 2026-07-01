@@ -15,6 +15,28 @@
 </div>
 {% else %}
 
+{# Honesty banner: with few leads the model underfits (generalizes too much), so
+   the scores aren't trustworthy. We say so plainly and show how many leads it
+   actually learned from (n_train + n_test from the training metrics). #}
+{% set n_treino = ((metrics.n_train or 0) + (metrics.n_test or 0)) if metrics else 0 %}
+{% if n_treino and n_treino <= 100 %}
+<div class="mb-5 flex items-start gap-3 rounded-lg border border-gold/40 bg-gold/10 px-4 py-3 text-sm">
+    <svg class="mt-0.5 h-5 w-5 flex-shrink-0 text-gold" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
+    </svg>
+    <div>
+        <p class="font-semibold text-gold">Treino com poucos leads — scores aproximados</p>
+        <p class="mt-0.5 text-muted">
+            Este modelo aprendeu com apenas <span class="font-mono text-text">{{ n_treino }}</span> leads.
+            Com essa quantidade ele tende a generalizar demais (<em>underfitting</em>), então as
+            porcentagens podem não ser precisas. Use o ranking como orientação e, quando puder,
+            treine de novo com mais leads para deixar os scores mais confiáveis.
+        </p>
+    </div>
+</div>
+{% endif %}
+
 <!-- Summary cards -->
 <div class="mb-5 grid grid-cols-3 gap-3">
     <div class="rounded-lg border border-hot/30 bg-hot/5 px-4 py-3">
@@ -39,9 +61,18 @@
         <button id="btn-grafico" onclick="leadlensShowView('grafico')"
                 class="rounded-md px-4 py-1.5 text-sm font-medium text-muted transition">Gráfico</button>
     </div>
-    {% if metrics and metrics.roc_auc is not none %}
-    <span class="font-mono text-sm text-muted">qualidade (ROC-AUC): {{ "%.2f"|format(metrics.roc_auc) }}</span>
-    {% endif %}
+    <div class="flex items-center gap-4">
+        <a href="/scoring/export"
+           class="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-text transition hover:border-hot hover:text-hot">
+            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+            </svg>
+            Baixar CSV
+        </a>
+        {% if metrics and metrics.roc_auc is not none %}
+        <span class="font-mono text-sm text-muted">qualidade (ROC-AUC): {{ "%.2f"|format(metrics.roc_auc) }}</span>
+        {% endif %}
+    </div>
 </div>
 
 <!-- LISTA -->
@@ -101,7 +132,7 @@
             new Chart(bar, {
                 type: "bar",
                 data: {
-                    labels: data.drivers.map(function (d) { return d.feature; }),
+                    labels: data.drivers.map(function (d) { return d.label || d.feature; }),
                     datasets: [{
                         data: data.drivers.map(function (d) { return d.importance; }),
                         backgroundColor: "#FF5C38",

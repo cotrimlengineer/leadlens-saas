@@ -8,20 +8,32 @@ Endpoints:
 We score the active model's own training dataset for now (the leads we already
 have on disk). Scoring a freshly-uploaded CSV of new leads is a later step.
 """
+import csv
+import io
+import uuid
 from pathlib import Path
 
 import joblib
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Form, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import get_current_tenant, get_db
+from app.labels import resolve_label
 from app.models import Dataset, MLModel, Score, Tenant
+from app.routers.datasets import MAX_FILE_BYTES, _read_csv
 from engine.pipeline import split_features
 from engine.scorer import score_leads
-from engine.storage import PROJECT_ROOT, dataset_csv_path, load_dataset_csv
+from engine.storage import (
+    PROJECT_ROOT,
+    dataset_csv_path,
+    load_dataset_csv,
+    new_leads_csv_path,
+    save_new_leads_csv,
+)
 
 APP_DIR = Path(__file__).resolve().parent.parent
 templates = Jinja2Templates(directory=APP_DIR / "templates")
@@ -32,6 +44,15 @@ router = APIRouter(prefix="/scoring", tags=["scoring"])
 PAGE_SIZE = 50
 # How many global drivers to chart.
 GLOBAL_DRIVERS_N = 8
+# Human labels for the buckets, used in the CSV export.
+LABEL_PT = {"hot": "quente", "warm": "morno", "cold": "frio"}
+
+
+class ScoringUnavailable(Exception):
+    """Raised when we can't score (no active model, missing dataset/artifact/CSV).
+
+    Carries a friendly pt-BR message the caller can show the user.
+    """
 
 
 def _error(request: Request, message: str, status_code: int = 400):
@@ -56,14 +77,21 @@ def _compute_global_drivers(results: list[dict], top_n: int = GLOBAL_DRIVERS_N) 
     """Average |SHAP impact| per feature across all leads → 'what drives scores'.
 
     Built from the per-lead top drivers we already computed, so no extra ML work.
+    Carries each feature's friendly label (set on the per-lead drivers below) so
+    the chart shows the customer's wording.
     """
     totals: dict[str, float] = {}
+    label_of: dict[str, str] = {}
     for r in results:
         for d in r["top_drivers"]:
             totals[d["feature"]] = totals.get(d["feature"], 0.0) + abs(d["impact"])
+            label_of[d["feature"]] = d.get("label", d["feature"])
     n = max(len(results), 1)
     ranked = sorted(totals.items(), key=lambda kv: kv[1], reverse=True)[:top_n]
-    return [{"feature": f, "importance": round(v / n, 4)} for f, v in ranked]
+    return [
+        {"feature": f, "label": label_of.get(f, f), "importance": round(v / n, 4)}
+        for f, v in ranked
+    ]
 
 
 async def _active_model(db: AsyncSession, tenant_id) -> MLModel | None:
@@ -79,19 +107,17 @@ async def _active_model(db: AsyncSession, tenant_id) -> MLModel | None:
     ).scalar_one_or_none()
 
 
-@router.post("/run")
-async def run_scoring(
-    request: Request,
-    tenant: Tenant = Depends(get_current_tenant),
-    db: AsyncSession = Depends(get_db),
-):
-    """Score the tenant's leads with their active model and return the ranking."""
+async def _load_active_pipeline(db: AsyncSession, tenant: Tenant):
+    """Load (model, dataset, pipeline) for the tenant's active model.
+
+    The pieces needed to score ANY leads (training data or a fresh batch).
+    Raises ScoringUnavailable (friendly message) when something's missing.
+    """
     model = await _active_model(db, tenant.id)
     if model is None:
-        return _error(
-            request,
+        raise ScoringUnavailable(
             "Nenhum modelo ativo ainda. Treine um modelo (ou aguarde o treino terminar) "
-            "antes de pontuar os leads.",
+            "antes de pontuar os leads."
         )
 
     dataset = (
@@ -102,21 +128,144 @@ async def run_scoring(
         )
     ).scalar_one_or_none()
     if dataset is None:
-        return _error(request, "Não encontrei o dataset deste modelo. Reenvie o CSV e treine de novo.")
+        raise ScoringUnavailable("Não encontrei o dataset deste modelo. Reenvie o CSV e treine de novo.")
 
     artifact = PROJECT_ROOT / model.artifact_path
     if not artifact.exists():
-        return _error(request, "O arquivo do modelo não está disponível. Treine o modelo novamente.")
+        raise ScoringUnavailable("O arquivo do modelo não está disponível. Treine o modelo novamente.")
     pipeline = await run_in_threadpool(joblib.load, artifact)
 
+    return model, dataset, pipeline
+
+
+async def _load_scoring_inputs(db: AsyncSession, tenant: Tenant):
+    """Load (model, dataset, pipeline, df) for scoring the model's OWN training data.
+
+    Shared by /run and /export. Adds the training CSV to _load_active_pipeline.
+    """
+    model, dataset, pipeline = await _load_active_pipeline(db, tenant)
     csv_path = dataset_csv_path(tenant.id, dataset.id)
     try:
         df = await run_in_threadpool(load_dataset_csv, csv_path)
     except FileNotFoundError:
-        return _error(request, "Os dados dos leads não estão mais salvos. Reenvie o CSV e treine de novo.")
+        raise ScoringUnavailable("Os dados dos leads não estão mais salvos. Reenvie o CSV e treine de novo.")
+    return model, dataset, pipeline, df
+
+
+def _missing_feature_columns(feature_columns: list[str], available) -> list[str]:
+    """Feature columns the model needs that aren't in the uploaded file (in order)."""
+    have = set(available)
+    return [c for c in feature_columns if c not in have]
+
+
+def _enrich_drivers(results: list[dict], column_labels: dict) -> None:
+    """Attach the tenant's friendly column names to every driver (in place)."""
+    for r in results:
+        for d in r["top_drivers"]:
+            d["label"] = resolve_label(column_labels, d["feature"])
+
+
+def _results_to_csv(results: list[dict], column_labels: dict) -> str:
+    """Render scored results as CSV text: original columns + score/class/reasons.
+
+    Leads with a BOM (U+FEFF) so Brazilian Excel opens the accents correctly.
+    """
+    def reasons(drivers: list[dict]) -> str:
+        return "; ".join(
+            f"{resolve_label(column_labels, d['feature'])} ({d['direction']})" for d in drivers
+        )
+
+    buffer = io.StringIO()
+    base_cols = list(results[0]["lead_data"].keys()) if results else []
+    fieldnames = base_cols + ["score_%", "classificacao", "principais_fatores"]
+    writer = csv.DictWriter(buffer, fieldnames=fieldnames, extrasaction="ignore")
+    writer.writeheader()
+    for r in results:
+        row = dict(r["lead_data"])
+        row["score_%"] = round(r["score"] * 100, 1)
+        row["classificacao"] = LABEL_PT.get(r["label"], r["label"])
+        row["principais_fatores"] = reasons(r["top_drivers"])
+        writer.writerow(row)
+    return chr(0xFEFF) + buffer.getvalue()
+
+
+def _csv_response(content: str, filename: str) -> Response:
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def _missing_columns_message(missing: list[str]) -> str:
+    """Friendly pt-BR error when an uploaded new-leads CSV lacks model columns."""
+    faltou = ", ".join(missing)
+    return (
+        f"O arquivo não tem todas as colunas que o modelo usa para pontuar. "
+        f"Faltou: {faltou}. O CSV de leads novos precisa ter as mesmas colunas de "
+        "características do treino (com os mesmos nomes) — só não precisa da coluna "
+        "de conversão. Confira o cabeçalho e tente de novo."
+    )
+
+
+def _new_leads_response(
+    request: Request,
+    *,
+    error: str | None = None,
+    leads: list[dict] | None = None,
+    total: int = 0,
+    counts: dict | None = None,
+    batch_id: str | None = None,
+    preview_truncated: bool = False,
+    status_code: int = 200,
+):
+    """Render the new-leads screen (form on top, optional error/results below)."""
+    return templates.TemplateResponse(
+        "partials/_new_leads.html",
+        {
+            "request": request,
+            "error": error,
+            "leads": leads,
+            "total": total,
+            "counts": counts or {"hot": 0, "warm": 0, "cold": 0},
+            "batch_id": batch_id,
+            "preview_truncated": preview_truncated,
+            "page_size": PAGE_SIZE,
+        },
+        status_code=status_code,
+    )
+
+
+@router.post("/run")
+async def run_scoring(
+    request: Request,
+    tenant: Tenant = Depends(get_current_tenant),
+    db: AsyncSession = Depends(get_db),
+):
+    """Score the tenant's leads with their active model and return the ranking."""
+    try:
+        model, dataset, pipeline, df = await _load_scoring_inputs(db, tenant)
+    except ScoringUnavailable as exc:
+        return _error(request, str(exc))
 
     numeric, categorical = split_features(dataset.column_mapping, dataset.target_column)
     results = await run_in_threadpool(score_leads, pipeline, df, numeric + categorical)
+
+    # Attach each tenant's friendly column names to the drivers. The ML engine
+    # works in raw column names; the customer-facing label is a display concern,
+    # so we resolve it here and stash it on every driver before saving.
+    column_labels = dataset.column_labels or {}
+    # Data minimization (LGPD): the scorer returns the whole original row for
+    # identity, but we only persist the chosen identifier column (or nothing) —
+    # we don't want to keep a second copy of every lead's full PII in the DB.
+    identifier = dataset.identifier_column
+    for r in results:
+        for d in r["top_drivers"]:
+            d["label"] = resolve_label(column_labels, d["feature"])
+        if identifier and identifier in r["lead_data"]:
+            r["lead_data"] = {identifier: r["lead_data"][identifier]}
+        else:
+            r["lead_data"] = {}
 
     global_drivers = _compute_global_drivers(results)
 
@@ -224,3 +373,174 @@ async def training_status(
         "partials/_training_status.html",
         {"request": request, "status": status, "dataset_id": dataset_id},
     )
+
+
+@router.get("/export")
+async def export_scores(
+    tenant: Tenant = Depends(get_current_tenant),
+    db: AsyncSession = Depends(get_db),
+):
+    """Download the ranked leads as a CSV: original columns + score + class + reasons.
+
+    Built fresh from the source CSV the customer uploaded (which they own) plus the
+    active model, so the export is complete and actionable — even though we only
+    keep a minimized copy of each lead in the database. Nothing new is persisted.
+    """
+    try:
+        model, dataset, pipeline, df = await _load_scoring_inputs(db, tenant)
+    except ScoringUnavailable:
+        # The "Baixar CSV" button only shows when scoring is available; if state
+        # changed meanwhile, just send them back to the dashboard.
+        return RedirectResponse(url="/dashboard", status_code=303)
+
+    numeric, categorical = split_features(dataset.column_mapping, dataset.target_column)
+    results = await run_in_threadpool(score_leads, pipeline, df, numeric + categorical)
+    content = _results_to_csv(results, dataset.column_labels or {})
+    return _csv_response(content, "leads_pontuados.csv")
+
+
+# --- Scoring a fresh batch of NEW leads (no conversion column) ----------------
+#
+# Different flow from /run: there the customer ranks the very leads the model
+# trained on; here they upload a brand-new CSV of leads they haven't contacted,
+# we predict each one's chance, and they download the result. We DON'T persist
+# these scores in the database (they're a one-off prediction, not the dataset
+# ranking) — only the uploaded CSV is saved to disk so /export can re-score it.
+
+
+@router.get("/novos")
+async def new_leads_page(
+    request: Request,
+    tenant: Tenant = Depends(get_current_tenant),
+    db: AsyncSession = Depends(get_db),
+):
+    """Page where the customer uploads a CSV of new leads to be scored."""
+    model = await _active_model(db, tenant.id)
+    return templates.TemplateResponse(
+        "pontuar_novos.html", {"request": request, "has_model": model is not None}
+    )
+
+
+@router.post("/novos")
+async def score_new_leads(
+    request: Request,
+    file: UploadFile | None = None,
+    consent: str | None = Form(default=None),
+    tenant: Tenant = Depends(get_current_tenant),
+    db: AsyncSession = Depends(get_db),
+):
+    """Score an uploaded batch of new leads and show the ranking + a download.
+
+    The file must contain the model's feature columns (same names as training),
+    but NOT the conversion column — that's exactly what we're predicting. Any
+    problem comes back as a friendly message on the same screen.
+    """
+    try:
+        model, dataset, pipeline = await _load_active_pipeline(db, tenant)
+    except ScoringUnavailable as exc:
+        return _new_leads_response(request, error=str(exc), status_code=400)
+
+    # Same consent gate as the training upload — new leads are personal data too.
+    if not consent:
+        return _new_leads_response(
+            request,
+            error="Confirme a declaração sobre o tratamento dos dados antes de enviar o arquivo.",
+            status_code=400,
+        )
+
+    if file is None or not file.filename:
+        return _new_leads_response(
+            request, error="Nenhum arquivo foi enviado. Escolha um CSV para continuar.", status_code=400
+        )
+    if not file.filename.lower().endswith(".csv"):
+        return _new_leads_response(
+            request,
+            error="O arquivo precisa ser um CSV (.csv). Exporte sua planilha nesse formato e tente de novo.",
+            status_code=400,
+        )
+
+    content = await file.read()
+    if len(content) == 0:
+        return _new_leads_response(
+            request, error="O arquivo está vazio. Envie um CSV com seus leads.", status_code=400
+        )
+    if len(content) > MAX_FILE_BYTES:
+        size_mb = len(content) / (1024 * 1024)
+        return _new_leads_response(
+            request,
+            error=f"O arquivo tem {size_mb:.1f} MB e o limite é 10 MB. Reduza as linhas ou colunas e tente novamente.",
+            status_code=400,
+        )
+
+    try:
+        df = await run_in_threadpool(_read_csv, content)
+    except ValueError as exc:
+        return _new_leads_response(request, error=str(exc), status_code=400)
+
+    if df.empty or len(df.columns) == 0:
+        return _new_leads_response(
+            request,
+            error="Não encontrei nenhum dado no arquivo. Verifique se o CSV tem cabeçalho e linhas.",
+            status_code=400,
+        )
+
+    numeric, categorical = split_features(dataset.column_mapping, dataset.target_column)
+    feature_columns = numeric + categorical
+    missing = _missing_feature_columns(feature_columns, df.columns)
+    if missing:
+        return _new_leads_response(request, error=_missing_columns_message(missing), status_code=400)
+
+    # Save the batch keyed by a fresh id so the download endpoint can re-score it.
+    # Stays under uploads/{tenant}/novos so "apagar tudo" wipes it too (LGPD).
+    batch_id = uuid.uuid4()
+    await run_in_threadpool(save_new_leads_csv, tenant.id, batch_id, content)
+
+    results = await run_in_threadpool(score_leads, pipeline, df, feature_columns)
+    _enrich_drivers(results, dataset.column_labels or {})
+    counts = {label: sum(1 for r in results if r["label"] == label) for label in ("hot", "warm", "cold")}
+
+    return _new_leads_response(
+        request,
+        leads=results[:PAGE_SIZE],
+        total=len(results),
+        counts=counts,
+        batch_id=str(batch_id),
+        preview_truncated=len(results) > PAGE_SIZE,
+    )
+
+
+@router.get("/novos/export")
+async def export_new_leads(
+    batch_id: str,
+    tenant: Tenant = Depends(get_current_tenant),
+    db: AsyncSession = Depends(get_db),
+):
+    """Download the scored new-leads batch as a CSV (original columns + score/class/reasons).
+
+    Re-scores from the saved batch CSV — the batch is namespaced by the logged-in
+    tenant on disk, so a stray batch_id can never reach another tenant's file.
+    """
+    try:
+        model, dataset, pipeline = await _load_active_pipeline(db, tenant)
+    except ScoringUnavailable:
+        return RedirectResponse(url="/scoring/novos", status_code=303)
+
+    try:
+        bid = uuid.UUID(batch_id)
+    except (TypeError, ValueError):
+        return RedirectResponse(url="/scoring/novos", status_code=303)
+
+    path = new_leads_csv_path(tenant.id, bid)
+    try:
+        df = await run_in_threadpool(load_dataset_csv, path)
+    except FileNotFoundError:
+        return RedirectResponse(url="/scoring/novos", status_code=303)
+
+    numeric, categorical = split_features(dataset.column_mapping, dataset.target_column)
+    feature_columns = numeric + categorical
+    if _missing_feature_columns(feature_columns, df.columns):
+        return RedirectResponse(url="/scoring/novos", status_code=303)
+
+    results = await run_in_threadpool(score_leads, pipeline, df, feature_columns)
+    content = _results_to_csv(results, dataset.column_labels or {})
+    return _csv_response(content, "leads_novos_pontuados.csv")

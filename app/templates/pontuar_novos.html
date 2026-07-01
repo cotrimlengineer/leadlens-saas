@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+
+{% block title %}Leadlens — Pontuar leads novos{% endblock %}
+
+{% block content %}
+<div class="min-h-screen bg-ink">
+    <!-- Navigation bar -->
+    <nav class="border-b border-line bg-surface">
+        <div class="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
+            <a href="/dashboard" class="flex items-center gap-2.5">
+                <div class="w-6 h-6 rounded-md bg-gradient-to-br from-hot to-gold relative">
+                    <div class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-ink"></div>
+                </div>
+                <span class="font-display font-extrabold text-lg">Leadlens</span>
+            </a>
+            <a href="/auth/logout" class="text-sm text-muted hover:text-text transition">Sair</a>
+        </div>
+    </nav>
+
+    <!-- Main content -->
+    <div class="max-w-4xl mx-auto px-6 py-12">
+        <div class="mb-8">
+            <a href="/dashboard" class="mb-4 inline-flex items-center gap-1.5 text-sm text-muted transition hover:text-text">
+                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
+                </svg>
+                Voltar ao dashboard
+            </a>
+            <h1 class="text-3xl font-bold mb-2">Pontuar leads novos</h1>
+            <p class="text-muted">
+                Suba um CSV com leads que você <span class="text-text">ainda não contatou</span> e o
+                modelo prevê a chance de cada um converter — do mais quente ao mais frio.
+            </p>
+        </div>
+
+        {% if not has_model %}
+        <!-- No active model yet → can't score new leads. Point them to training. -->
+        <div class="rounded-2xl border border-line bg-surface p-12 text-center">
+            <div class="w-16 h-16 rounded-full bg-surface-2 flex items-center justify-center mx-auto mb-4">
+                <svg class="w-8 h-8 text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                </svg>
+            </div>
+            <h3 class="text-lg font-semibold mb-2">Você ainda não tem um modelo treinado</h3>
+            <p class="text-muted mb-6 max-w-md mx-auto">
+                Para pontuar leads novos, primeiro treine um modelo com um CSV que já tenha a
+                coluna de conversão (quem fechou e quem não fechou).
+            </p>
+            <a href="/datasets/upload" class="inline-block bg-hot hover:bg-hot/90 text-white font-semibold px-6 py-2.5 rounded-lg transition">
+                Treinar meu primeiro modelo
+            </a>
+        </div>
+        {% else %}
+        <!-- This container is what HTMX swaps: form, then form + results after scoring. -->
+        <div id="novos-flow">
+            {% include "partials/_new_leads.html" %}
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

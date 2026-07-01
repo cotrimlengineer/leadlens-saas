@@ -33,6 +33,15 @@
         </div>
         {% endif %}
 
+        {% if apagado %}
+        <div class="mb-6 flex items-center gap-3 rounded-lg border border-success/40 bg-success/10 px-4 py-3 text-sm text-text">
+            <svg class="h-5 w-5 flex-shrink-0 text-success" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+            </svg>
+            <span>Seus dados de leads foram apagados — banco e arquivos. Sua conta continua ativa.</span>
+        </div>
+        {% endif %}
+
         {% if treinando %}
         <!-- Polls /scoring/status until the background training finishes (or fails). -->
         <div id="training-status"
@@ -93,14 +102,23 @@
                 <h3 class="font-semibold">Leads ranqueados</h3>
                 <p class="text-sm text-muted">Pontue seus leads com o modelo ativo e veja do mais quente ao mais frio.</p>
             </div>
-            <button hx-post="/scoring/run" hx-target="#scores" hx-swap="innerHTML" hx-indicator="#scoring-spinner"
-                    class="inline-flex items-center gap-2 rounded-lg bg-hot px-5 py-2.5 font-semibold text-white transition hover:bg-hot/90">
-                <svg id="scoring-spinner" class="htmx-indicator h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
-                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.37 0 0 5.37 0 12h4z"></path>
-                </svg>
-                Pontuar leads
-            </button>
+            <div class="flex items-center gap-3">
+                <a href="/scoring/novos"
+                   class="inline-flex items-center gap-2 rounded-lg border border-line px-5 py-2.5 font-semibold text-text transition hover:border-cold hover:text-cold">
+                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+                    </svg>
+                    Pontuar leads novos
+                </a>
+                <button hx-post="/scoring/run" hx-target="#scores" hx-swap="innerHTML" hx-indicator="#scoring-spinner"
+                        class="inline-flex items-center gap-2 rounded-lg bg-hot px-5 py-2.5 font-semibold text-white transition hover:bg-hot/90">
+                    <svg id="scoring-spinner" class="htmx-indicator h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.37 0 0 5.37 0 12h4z"></path>
+                    </svg>
+                    Pontuar leads
+                </button>
+            </div>
         </div>
 
         <div id="scores">
@@ -132,6 +150,25 @@
             <a href="/datasets/upload" class="inline-block bg-hot hover:bg-hot/90 text-white font-semibold px-6 py-2.5 rounded-lg transition">
                 Enviar CSV
             </a>
+        </div>
+        {% endif %}
+
+        {% if active_model or total > 0 %}
+        <!-- Danger zone: right to erasure (LGPD). Only shown when there's data to erase. -->
+        <div class="mt-12 rounded-xl border border-hot/30 bg-hot/5 p-6">
+            <h3 class="font-semibold text-text">Privacidade dos dados</h3>
+            <p class="mt-1 mb-4 max-w-2xl text-sm text-muted">
+                Você pode apagar todos os dados de leads que enviou — os arquivos e os scores
+                salvos — a qualquer momento. Sua conta continua ativa e você pode recomeçar
+                enviando um novo CSV. Essa ação não pode ser desfeita.
+            </p>
+            <form action="/datasets/apagar-tudo" method="post"
+                  onsubmit="return confirm('Tem certeza? Isso apaga TODOS os seus dados de leads (arquivos e scores). Não dá para desfazer.');">
+                <button type="submit"
+                        class="rounded-lg border border-hot/50 px-5 py-2.5 text-sm font-semibold text-hot transition hover:bg-hot hover:text-white">
+                    Apagar todos os meus dados de leads
+                </button>
+            </form>
         </div>
         {% endif %}
     </div>

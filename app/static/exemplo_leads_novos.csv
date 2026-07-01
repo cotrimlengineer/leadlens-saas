@@ -1,0 +1,16 @@
+nome,email,origem,segmento,funcionarios,paginas_vistas,baixou_material,pediu_demo,dias_ate_resposta
+Wesley Dias,wesley.dias@uol.com.br,Indicação,Educação,15,8,sim,não,8
+Yara Souza,yara.souza@uol.com.br,Indicação,Saúde,25,26,não,não,12
+Bianca Lima,bianca.lima@empresa.com.br,LinkedIn,Tecnologia,15,28,não,sim,16
+Caio Souza,caio.souza@uol.com.br,Instagram,Saúde,3,9,não,não,11
+Daniela Souza,daniela.souza@uol.com.br,Evento,Serviços,300,2,sim,sim,5
+Enzo Melo,enzo.melo@empresa.com.br,Evento,Tecnologia,15,2,sim,sim,21
+Fernanda Souza,fernanda.souza@uol.com.br,Site,Varejo,15,10,não,não,4
+Gustavo Lima,gustavo.lima@gmail.com,Site,Serviços,300,9,não,não,4
+Helena Melo,helena.melo@gmail.com,Indicação,Tecnologia,15,20,não,sim,3
+Igor Costa,igor.costa@empresa.com.br,LinkedIn,Serviços,25,29,não,não,7
+Julia Souza,julia.souza@outlook.com,Indicação,Tecnologia,8,17,sim,não,1
+Kaique Dias,kaique.dias@uol.com.br,Instagram,Saúde,150,14,não,não,5
+Larissa Rocha,larissa.rocha@uol.com.br,LinkedIn,Serviços,40,28,não,não,9
+Marcelo Rocha,marcelo.rocha@empresa.com.br,Site,Tecnologia,25,13,sim,não,2
+Nina Dias,nina.dias@outlook.com,Google,Educação,40,30,não,sim,15

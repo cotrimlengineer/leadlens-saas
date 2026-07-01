@@ -5,6 +5,7 @@ the database lifecycle. Run it with:
 
     uvicorn app.main:app --reload
 """
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from app.dependencies import get_current_tenant, get_db
 from app.models import MLModel, Score, Tenant
 
 APP_DIR = Path(__file__).resolve().parent
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -131,10 +133,12 @@ async def signup(request: Request):
         response = RedirectResponse(url="/?signup_success=true", status_code=302)
         return response
 
-    except Exception as e:
+    except Exception:
+        # Generic message to the user; real reason stays in the server log (no PII).
+        logger.warning("Falha no cadastro.", exc_info=True)
         return templates.TemplateResponse(
             "signup.html",
-            {"request": request, "error": f"Erro ao cadastrar: {str(e)}"},
+            {"request": request, "error": "Não foi possível criar a conta. Verifique os dados e tente novamente."},
             status_code=400,
         )
 
@@ -148,6 +152,7 @@ async def dashboard(
 ):
     saved = request.query_params.get("saved")
     treinando = request.query_params.get("treinando")  # the dataset_id being trained
+    apagado = request.query_params.get("apagado")  # set after a "apagar tudo"
 
     # Active model = the ready one we score with (drives the "Pontuar leads" panel).
     active_model = (
@@ -204,6 +209,7 @@ async def dashboard(
             "tenant": tenant,
             "saved": saved,
             "treinando": treinando,
+            "apagado": apagado,
             "active_model": active_model,
             "leads": leads,
             "total": total,

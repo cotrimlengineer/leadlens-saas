@@ -11,6 +11,7 @@ Two consequences callers must respect:
     dataset's CSV from its id alone. Everything is namespaced by tenant_id
     first — defense in depth for tenant isolation and easy per-tenant cleanup.
 """
+import shutil
 from pathlib import Path
 from uuid import UUID
 
@@ -25,6 +26,24 @@ UPLOADS_DIR = ARTIFACTS_ROOT / "uploads"
 def dataset_csv_path(tenant_id: UUID, dataset_id: UUID) -> Path:
     """Absolute path where this dataset's CSV is (or will be) stored."""
     return UPLOADS_DIR / str(tenant_id) / f"{dataset_id}.csv"
+
+
+def new_leads_csv_path(tenant_id: UUID, batch_id: UUID) -> Path:
+    """Absolute path for an uploaded batch of NEW leads to be scored.
+
+    Kept under the tenant's uploads folder (in a `novos/` subfolder) so the same
+    erasure (delete_tenant_files) wipes it too. These are scored on demand and
+    not training data, but they're still personal data — same rules apply.
+    """
+    return UPLOADS_DIR / str(tenant_id) / "novos" / f"{batch_id}.csv"
+
+
+def save_new_leads_csv(tenant_id: UUID, batch_id: UUID, content: bytes) -> Path:
+    """Persist an uploaded batch of new leads, creating the folder if needed."""
+    path = new_leads_csv_path(tenant_id, batch_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+    return path
 
 
 def model_artifact_path(tenant_id: UUID, model_id: UUID) -> Path:
@@ -54,6 +73,28 @@ def save_dataset_csv(tenant_id: UUID, dataset_id: UUID, content: bytes) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(content)
     return path
+
+
+def delete_dataset_csv(tenant_id: UUID, dataset_id: UUID) -> None:
+    """Remove a dataset's saved CSV from disk. No-op if it's already gone."""
+    dataset_csv_path(tenant_id, dataset_id).unlink(missing_ok=True)
+
+
+def delete_model_artifact(tenant_id: UUID, model_id: UUID) -> None:
+    """Remove a model's .joblib artifact from disk. No-op if it's already gone."""
+    model_artifact_path(tenant_id, model_id).unlink(missing_ok=True)
+
+
+def delete_tenant_files(tenant_id: UUID) -> None:
+    """Erase ALL of a tenant's files on disk — uploaded CSVs and model artifacts.
+
+    Used to honor the right to erasure (LGPD art. 18): when a customer deletes
+    their data we must remove the personal data we hold on disk, not only the
+    database rows. Files live in two tenant-namespaced folders; we wipe both.
+    Ignores missing folders so it's safe to call even if nothing was ever saved.
+    """
+    for folder in (UPLOADS_DIR / str(tenant_id), ARTIFACTS_ROOT / str(tenant_id)):
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def load_dataset_csv(path: Path) -> pd.DataFrame:

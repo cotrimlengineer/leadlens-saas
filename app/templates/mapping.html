@@ -33,8 +33,9 @@
     <div class="mb-6">
         <h2 class="text-xl font-bold mb-1">Mapeie suas colunas</h2>
         <p class="text-sm text-muted">
-            Diga o que cada coluna representa. As que não ajudam a prever conversão
-            (nome, e-mail, ID) podem ser ignoradas.
+            Diga o que cada coluna representa e dê um nome amigável — é ele que
+            aparece nas explicações ("por que esse score?"). As colunas que não
+            ajudam a prever conversão (nome, e-mail, ID) podem ser ignoradas.
         </p>
     </div>
 
@@ -46,15 +47,21 @@
 
         <div class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
             {% for col in columns %}
-            <div class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-                <!-- Left: the detected column + its detected type -->
-                <div class="flex items-center gap-3">
-                    <span class="font-mono text-sm text-text">{{ col.name }}</span>
-                    {% if col.type == "numeric" %}
-                    <span class="rounded-full bg-cold/10 px-2 py-0.5 text-xs font-medium text-cold">número</span>
-                    {% else %}
-                    <span class="rounded-full bg-gold/10 px-2 py-0.5 text-xs font-medium text-gold">categoria</span>
-                    {% endif %}
+            <div class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
+                <!-- Left: the detected column + its detected type + friendly name -->
+                <div class="flex-1">
+                    <div class="flex items-center gap-3">
+                        <span class="font-mono text-sm text-text">{{ col.name }}</span>
+                        {% if col.type == "numeric" %}
+                        <span class="rounded-full bg-cold/10 px-2 py-0.5 text-xs font-medium text-cold">número</span>
+                        {% else %}
+                        <span class="rounded-full bg-gold/10 px-2 py-0.5 text-xs font-medium text-gold">categoria</span>
+                        {% endif %}
+                    </div>
+                    <input type="text" name="label__{{ loop.index0 }}"
+                           value="{{ col.label if col.label is defined else col.name }}"
+                           placeholder="Nome amigável (ex.: Carros vendidos)"
+                           class="mt-2 w-full rounded-md border border-line bg-surface-2 px-2.5 py-1.5 text-sm text-text placeholder:text-muted focus:border-hot focus:outline-none sm:max-w-xs">
                 </div>
 
                 <!-- Right: what this column represents -->
@@ -77,20 +84,48 @@
             {% endfor %}
         </div>
 
-        <!-- Target selector — which column says the lead converted -->
-        <div class="mt-6 rounded-xl border border-hot/30 bg-hot/5 p-5">
-            <label for="target_column" class="block font-semibold text-text">
-                Qual coluna indica conversão?
-            </label>
-            <p class="mt-1 mb-3 text-sm text-muted">
-                A coluna que diz se o lead virou cliente (ex.: "converteu", "fechou", "comprou").
-                É o que o modelo vai aprender a prever.
+        <!-- Target selector — which column says the lead converted (REQUIRED) -->
+        <div class="mt-6 rounded-xl border-2 border-hot/50 bg-hot/5 p-5">
+            <div class="flex items-center justify-between">
+                <label for="target_column" class="flex items-center gap-2 font-semibold text-text">
+                    <span class="flex h-5 w-5 items-center justify-center rounded-full bg-hot text-xs font-bold text-white">1</span>
+                    Qual coluna indica conversão?
+                </label>
+                <span class="rounded-full bg-hot/15 px-2.5 py-0.5 text-xs font-semibold text-hot">obrigatório</span>
+            </div>
+            <p class="mt-2 mb-3 text-sm text-muted">
+                A coluna que diz se o lead virou cliente — com dois valores, como
+                <span class="font-mono text-text">1/0</span> ou <span class="font-mono text-text">sim/não</span>
+                (ex.: "fechou", "converteu", "comprou"). É o que o modelo vai aprender a prever.
             </p>
             <select id="target_column" name="target_column" required
                     class="w-full rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm text-text focus:border-hot focus:outline-none sm:w-72">
                 <option value="" disabled {% if not target_column %}selected{% endif %}>Selecione a coluna...</option>
                 {% for col in columns %}
                 <option value="{{ col.name }}" {% if target_column is defined and col.name == target_column %}selected{% endif %}>{{ col.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <!-- Identifier selector — which column identifies the lead in the ranking.
+             Data minimization: only this column is saved per scored lead. (OPTIONAL) -->
+        <div class="mt-4 rounded-xl border border-line bg-surface-2/40 p-5">
+            <div class="flex items-center justify-between">
+                <label for="identifier_column" class="flex items-center gap-2 font-semibold text-muted">
+                    <span class="flex h-5 w-5 items-center justify-center rounded-full bg-surface-2 text-xs font-bold text-muted">2</span>
+                    Qual coluna identifica o lead?
+                </label>
+                <span class="rounded-full bg-surface-2 px-2.5 py-0.5 text-xs font-semibold text-muted">opcional</span>
+            </div>
+            <p class="mt-2 mb-3 text-sm text-muted">
+                Por privacidade, salvamos apenas esta coluna (ex.: nome ou e-mail) junto de
+                cada lead pontuado — não a linha inteira. Sem ela, os leads aparecem por posição.
+            </p>
+            <select id="identifier_column" name="identifier_column"
+                    class="w-full rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm text-text focus:border-hot focus:outline-none sm:w-72">
+                <option value="" {% if not identifier_column %}selected{% endif %}>Nenhuma (mostrar por posição)</option>
+                {% for col in columns %}
+                <option value="{{ col.name }}" {% if identifier_column is defined and col.name == identifier_column %}selected{% endif %}>{{ col.name }}</option>
                 {% endfor %}
             </select>
         </div>

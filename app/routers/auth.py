@@ -1,4 +1,5 @@
 """Authentication routes — login, signup, logout via Supabase."""
+import logging
 from fastapi import APIRouter, Request, HTTPException, status
 from fastapi.responses import RedirectResponse, HTMLResponse
 from fastapi.templating import Jinja2Templates
@@ -13,6 +14,7 @@ templates = Jinja2Templates(directory=APP_DIR / "templates")
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 settings = get_settings()
+logger = logging.getLogger(__name__)
 
 
 def _set_session_cookies(response, session) -> None:
@@ -72,10 +74,13 @@ async def login(request: Request):
         _set_session_cookies(redirect, response.session)
         return redirect
 
-    except Exception as e:
+    except Exception:
+        # Log the real reason server-side (without the e-mail — no PII in logs);
+        # show the user a generic message so we don't leak internal detail.
+        logger.warning("Falha no login.", exc_info=True)
         return templates.TemplateResponse(
             "login.html",
-            {"request": request, "error": f"Erro ao fazer login: {str(e)}"},
+            {"request": request, "error": "Não foi possível entrar. Verifique seu e-mail e senha e tente novamente."},
             status_code=401,
         )
 
@@ -119,10 +124,11 @@ async def signup(request: Request):
 
         return RedirectResponse(url="/auth/login?signup_success=true", status_code=302)
 
-    except Exception as e:
+    except Exception:
+        logger.warning("Falha no cadastro.", exc_info=True)
         return templates.TemplateResponse(
             "signup.html",
-            {"request": request, "error": f"Erro ao cadastrar: {str(e)}"},
+            {"request": request, "error": "Não foi possível criar a conta. Verifique os dados e tente novamente."},
             status_code=400,
         )
 

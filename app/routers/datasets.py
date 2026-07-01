@@ -14,15 +14,24 @@ import uuid
 from pathlib import Path
 
 import pandas as pd
-from fastapi import APIRouter, BackgroundTasks, Depends, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import get_current_tenant, get_db
-from app.models import Dataset, Tenant
-from engine.storage import dataset_csv_path, save_dataset_csv, to_relpath
-from engine.trainer import run_training
+from app.labels import prettify
+from app.models import Dataset, MLModel, Score, Tenant
+from engine.storage import (
+    dataset_csv_path,
+    delete_tenant_files,
+    load_dataset_csv,
+    save_dataset_csv,
+    to_relpath,
+)
+from engine.trainer import has_two_outcomes, run_training
 
 APP_DIR = Path(__file__).resolve().parent.parent
 templates = Jinja2Templates(directory=APP_DIR / "templates")
@@ -35,6 +44,9 @@ VALID_ROLES = {"numeric", "categorical", "ignore"}
 # Limits — never trust user input (CLAUDE.md, regra 4).
 MAX_FILE_BYTES = 10 * 1024 * 1024  # 10 MB
 MAX_PREVIEW_ROWS = None  # we read the whole file to count rows; sampling comes later
+# Below this many data rows there's nothing for a model to learn — block early
+# with a clear message instead of training a useless model.
+MIN_DATA_ROWS = 10
 
 
 def _render_upload_error(request: Request, message: str, status_code: int = 400):
@@ -81,8 +93,9 @@ def _read_csv(content: bytes) -> pd.DataFrame:
 def _detect_columns(df: pd.DataFrame) -> list[dict]:
     """Detect each column's name and whether it's numeric or categorical.
 
-    Returns a list of dicts the mapping template can iterate over:
-        [{"name": "idade", "type": "numeric"}, {"name": "cidade", "type": "categorical"}]
+    Returns a list of dicts the mapping template can iterate over. Each carries a
+    prettified default `label` so the friendly-name field starts pre-filled:
+        [{"name": "idade", "type": "numeric", "label": "Idade"}]
     """
     columns = []
     for name in df.columns:
@@ -90,7 +103,7 @@ def _detect_columns(df: pd.DataFrame) -> list[dict]:
             col_type = "numeric"
         else:
             col_type = "categorical"
-        columns.append({"name": str(name), "type": col_type})
+        columns.append({"name": str(name), "type": col_type, "label": prettify(str(name))})
     return columns
 
 
@@ -104,11 +117,13 @@ async def upload_page(request: Request, tenant: Tenant = Depends(get_current_ten
 async def upload_csv(
     request: Request,
     file: UploadFile | None = None,
+    consent: str | None = Form(default=None),
     tenant: Tenant = Depends(get_current_tenant),
 ):
     """Receive a CSV, validate it, detect columns, and return the mapping screen.
 
     Validations:
+      - the data-handling consent was given (LGPD)
       - a file was actually sent
       - extension is .csv
       - size is under 10 MB
@@ -117,6 +132,13 @@ async def upload_csv(
     On success returns the mapping partial (mapping.html) via HTMX.
     On any failure returns the upload form again with a friendly message.
     """
+    # Consent is enforced in the browser too, but never trust the client (regra 4).
+    if not consent:
+        return _render_upload_error(
+            request,
+            "Confirme a declaração sobre o tratamento dos dados antes de enviar o arquivo.",
+        )
+
     if file is None or not file.filename:
         return _render_upload_error(request, "Nenhum arquivo foi enviado. Escolha um CSV para continuar.")
 
@@ -152,6 +174,14 @@ async def upload_csv(
     columns = _detect_columns(df)
     row_count = int(len(df))
 
+    if row_count < MIN_DATA_ROWS:
+        return _render_upload_error(
+            request,
+            f"O arquivo tem só {row_count} linha(s) de dados. Para o modelo aprender, "
+            f"envie pelo menos {MIN_DATA_ROWS} leads — idealmente algumas centenas, com "
+            "exemplos que converteram e que não converteram.",
+        )
+
     # Persist the raw CSV now, keyed by a freshly-minted dataset_id. The actual
     # Dataset row is only created later (in /mapping), but we mint the id here so
     # the file is named by it and the two stay linked. If the user abandons the
@@ -171,13 +201,15 @@ async def upload_csv(
     )
 
 
-def _parse_mapping_form(form) -> tuple[dict, list[str]]:
-    """Pull the per-column roles out of the mapping form.
+def _parse_mapping_form(form) -> tuple[dict, dict, list[str]]:
+    """Pull the per-column roles and friendly labels out of the mapping form.
 
-    For each column i, the form sends a hidden `colname__i` and a select `role__i`.
-    Returns (column_mapping, ordered_column_names).
+    For each column i, the form sends a hidden `colname__i`, a select `role__i`,
+    and a text `label__i`. An empty label falls back to a prettified column name.
+    Returns (column_mapping, column_labels, ordered_column_names).
     """
     mapping: dict[str, str] = {}
+    labels: dict[str, str] = {}
     columns: list[str] = []
     for key in form:
         if not key.startswith("colname__"):
@@ -189,9 +221,11 @@ def _parse_mapping_form(form) -> tuple[dict, list[str]]:
         role = form.get(f"role__{idx}") or "ignore"
         if role not in VALID_ROLES:
             role = "ignore"
+        label = (form.get(f"label__{idx}") or "").strip() or prettify(col_name)
         mapping[col_name] = role
+        labels[col_name] = label
         columns.append(col_name)
-    return mapping, columns
+    return mapping, labels, columns
 
 
 @router.post("/mapping")
@@ -209,14 +243,18 @@ async def save_mapping(
     form = await request.form()
     filename = (form.get("filename") or "").strip()
     target_column = (form.get("target_column") or "").strip()
+    identifier_column = (form.get("identifier_column") or "").strip()
     row_count_raw = form.get("row_count")
     dataset_id_raw = (form.get("dataset_id") or "").strip()
 
-    mapping, columns = _parse_mapping_form(form)
+    mapping, labels, columns = _parse_mapping_form(form)
 
     def _error(message: str):
         # Re-render the mapping screen preserving the user's choices.
-        cols = [{"name": c, "type": mapping.get(c, "categorical")} for c in columns]
+        cols = [
+            {"name": c, "type": mapping.get(c, "categorical"), "label": labels.get(c, "")}
+            for c in columns
+        ]
         return templates.TemplateResponse(
             "mapping.html",
             {
@@ -226,6 +264,7 @@ async def save_mapping(
                 "row_count": row_count_raw or 0,
                 "columns": cols,
                 "target_column": target_column,
+                "identifier_column": identifier_column,
                 "error": message,
             },
             status_code=400,
@@ -258,6 +297,31 @@ async def save_mapping(
     except (TypeError, ValueError):
         row_count = None
 
+    # Identifier is optional; ignore a stray value that isn't one of the columns.
+    if identifier_column and identifier_column not in mapping:
+        identifier_column = ""
+
+    # --- Early guardrail: the chosen target must actually have two outcomes.
+    # A value/count column (e.g. ticket, horas) or a name column collapses to a
+    # single class and would fail deep in the background trainer with a cryptic
+    # message. We read the CSV we already saved on disk and check it HERE, so the
+    # user sees a clear message on this screen and can just pick the right column. ---
+    csv_path = dataset_csv_path(tenant.id, dataset_id)
+    try:
+        df = await run_in_threadpool(load_dataset_csv, csv_path)
+    except FileNotFoundError:
+        return _error("Não encontrei o arquivo enviado. Faça o upload do CSV novamente.")
+
+    if target_column not in df.columns:
+        return _error(f"A coluna de conversão '{target_column}' não está no arquivo. Reenvie o CSV.")
+
+    if not await run_in_threadpool(has_two_outcomes, df[target_column]):
+        return _error(
+            f"A coluna '{target_column}' não serve como conversão: ela tem um resultado só. "
+            "Escolha a coluna que indica se o lead virou cliente — a que tem dois valores, "
+            "como 1/0 ou sim/não (ex.: 'fechou', 'converteu')."
+        )
+
     # --- Persist. tenant_id comes from the logged-in tenant (isolation is sacred). ---
     # The Dataset id is the same one used to name the CSV saved in /upload, so the
     # trainer can later find the file from this row's id alone.
@@ -266,6 +330,8 @@ async def save_mapping(
         tenant_id=tenant.id,
         filename=filename,
         column_mapping=mapping,
+        column_labels=labels,
+        identifier_column=identifier_column or None,
         target_column=target_column,
         row_count=row_count,
         file_path=to_relpath(dataset_csv_path(tenant.id, dataset_id)),
@@ -282,3 +348,29 @@ async def save_mapping(
     # Post/Redirect/Get: a refresh after saving won't re-submit the form.
     # Pass the dataset id so the dashboard can poll THIS training's progress.
     return RedirectResponse(url=f"/dashboard?treinando={dataset.id}", status_code=303)
+
+
+@router.post("/apagar-tudo")
+async def delete_all_data(
+    tenant: Tenant = Depends(get_current_tenant),
+    db: AsyncSession = Depends(get_db),
+):
+    """Erase all of this tenant's lead data — database rows AND files on disk.
+
+    Honors the right to erasure (LGPD art. 18): a customer can wipe everything we
+    hold about their leads. Deletes (tenant-scoped) scores → models → datasets,
+    then removes the tenant's CSVs and model artifacts from disk. The account
+    itself (the tenants row / Supabase login) is kept, so they can start over.
+    """
+    # Delete children before parents to respect foreign keys (scores ref models,
+    # models ref datasets). All scoped by tenant_id — isolation is sacred.
+    await db.execute(delete(Score).where(Score.tenant_id == tenant.id))
+    await db.execute(delete(MLModel).where(MLModel.tenant_id == tenant.id))
+    await db.execute(delete(Dataset).where(Dataset.tenant_id == tenant.id))
+    await db.commit()
+
+    # DB is clean; now remove the personal data sitting on disk (runs after the
+    # commit — it's a filesystem op, not part of the transaction).
+    delete_tenant_files(tenant.id)
+
+    return RedirectResponse(url="/dashboard?apagado=1", status_code=303)

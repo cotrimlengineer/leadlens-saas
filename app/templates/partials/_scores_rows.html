@@ -18,7 +18,7 @@
         {% endif %}
 
         <span class="flex-1 truncate text-sm text-text">
-            {% for key, value in lead.lead_data.items() %}{% if loop.index <= 3 %}<span class="text-muted">{{ key }}:</span> {{ value }}{% if not loop.last and loop.index < 3 %} · {% endif %}{% endif %}{% endfor %}
+            {% if lead.lead_data %}{% for key, value in lead.lead_data.items() %}{% if loop.index <= 3 %}<span class="text-muted">{{ key }}:</span> {{ value }}{% if not loop.last and loop.index < 3 %} · {% endif %}{% endif %}{% endfor %}{% else %}<span class="text-muted">Lead #{{ start_rank + loop.index }}</span>{% endif %}
         </span>
 
         <span class="font-mono text-sm font-semibold text-text">{{ "%.0f"|format(lead.score * 100) }}%</span>
@@ -37,7 +37,7 @@
                 {% else %}
                 <span class="text-hot">▼</span>
                 {% endif %}
-                <span class="text-text">{{ d.feature }}</span>
+                <span class="text-text">{{ d.label or d.feature }}</span>
                 <span class="text-muted">= {{ d.value }}</span>
                 <span class="text-muted">({{ d.direction }} a chance de conversão)</span>
             </li>
