@@ -43,6 +43,16 @@
             </li>
             {% endfor %}
         </ul>
+
+        {% if lead.recommendation %}
+        <div class="mt-4 rounded-lg border border-gold/30 bg-gold/5 px-4 py-3">
+            <p class="text-xs font-semibold uppercase tracking-wide text-gold">
+                🎯 Próxima ação <span class="normal-case font-normal text-muted">· lead {{ lead.recommendation.tier_label }}</span>
+            </p>
+            <p class="mt-1.5 text-sm font-medium text-text">{{ lead.recommendation.action }}</p>
+            <p class="mt-1 text-sm text-muted">{{ lead.recommendation.reason }}</p>
+        </div>
+        {% endif %}
     </div>
 </details>
 {% endfor %}

@@ -11,6 +11,7 @@ it, and uses the returned `tenant.id` in every query's `WHERE tenant_id = ...`.
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -79,6 +80,18 @@ async def get_current_tenant(
         name = email.split("@")[0] if email else "Conta"
         tenant = Tenant(name=name, email=email, supabase_id=user.id)
         db.add(tenant)
-        await db.flush()       # assigns tenant.id without ending the transaction
+        try:
+            await db.flush()   # assigns tenant.id without ending the transaction
+        except IntegrityError:
+            # Two first-visit requests raced; the other one won the unique
+            # constraint on supabase_id. Use the row it created.
+            await db.rollback()
+            result = await db.execute(select(Tenant).where(Tenant.supabase_id == user.id))
+            tenant = result.scalar_one_or_none()
+            if tenant is None:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED, detail="Sessão inválida ou expirada"
+                )
+            return tenant
         await db.refresh(tenant)
     return tenant

@@ -27,7 +27,10 @@ class Settings(BaseSettings):
 
     # App
     secret_key: str
-    environment: str = "development"
+    # Fail-closed: se ninguém disser o contrário, assume produção. Assim um
+    # deploy sem ENVIRONMENT setado sai com cookies Secure + HSTS ligados;
+    # o dev local liga o modo development explicitamente no .env.
+    environment: str = "production"
 
     @property
     def is_dev(self) -> bool:

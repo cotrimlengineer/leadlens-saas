@@ -56,8 +56,9 @@ def _render_upload_error(request: Request, message: str, status_code: int = 400)
     upload screen and just sees what went wrong.
     """
     return templates.TemplateResponse(
+        request,
         "partials/_upload_form.html",
-        {"request": request, "error": message},
+        {"error": message},
         status_code=status_code,
     )
 
@@ -110,7 +111,7 @@ def _detect_columns(df: pd.DataFrame) -> list[dict]:
 @router.get("/upload")
 async def upload_page(request: Request, tenant: Tenant = Depends(get_current_tenant)):
     """Show the upload screen (drop zone)."""
-    return templates.TemplateResponse("upload.html", {"request": request})
+    return templates.TemplateResponse(request, "upload.html")
 
 
 @router.post("/upload")
@@ -190,9 +191,9 @@ async def upload_csv(
     save_dataset_csv(tenant.id, dataset_id, content)
 
     return templates.TemplateResponse(
+        request,
         "mapping.html",
         {
-            "request": request,
             "dataset_id": str(dataset_id),
             "filename": filename,
             "row_count": row_count,
@@ -256,9 +257,9 @@ async def save_mapping(
             for c in columns
         ]
         return templates.TemplateResponse(
+            request,
             "mapping.html",
             {
-                "request": request,
                 "dataset_id": dataset_id_raw,
                 "filename": filename,
                 "row_count": row_count_raw or 0,

@@ -26,6 +26,7 @@ from app.labels import resolve_label
 from app.models import Dataset, MLModel, Score, Tenant
 from app.routers.datasets import MAX_FILE_BYTES, _read_csv
 from engine.pipeline import split_features
+from engine.recommendations import recommend_action
 from engine.scorer import score_leads
 from engine.storage import (
     PROJECT_ROOT,
@@ -57,20 +58,32 @@ class ScoringUnavailable(Exception):
 
 def _error(request: Request, message: str, status_code: int = 400):
     return templates.TemplateResponse(
+        request,
         "partials/_scores_table.html",
-        {"request": request, "error": message},
+        {"error": message},
         status_code=status_code,
     )
 
 
 def _score_to_lead(s: Score) -> dict:
     """Shape a Score row the way the templates expect."""
+    drivers = (s.top_drivers or {}).get("drivers", [])
     return {
         "lead_data": s.lead_data,
         "score": s.score,
         "label": s.label,
-        "top_drivers": (s.top_drivers or {}).get("drivers", []),
+        "top_drivers": drivers,
+        "recommendation": recommend_action(score=s.score, label=s.label, top_drivers=drivers),
     }
+
+
+def _attach_recommendations(results: list[dict]) -> None:
+    """Add the 'próxima ação' to every scored lead (in place, render-only —
+    recommendations are derived from score+drivers, never persisted)."""
+    for r in results:
+        r["recommendation"] = recommend_action(
+            score=r["score"], label=r["label"], top_drivers=r["top_drivers"]
+        )
 
 
 def _compute_global_drivers(results: list[dict], top_n: int = GLOBAL_DRIVERS_N) -> list[dict]:
@@ -165,6 +178,19 @@ def _enrich_drivers(results: list[dict], column_labels: dict) -> None:
             d["label"] = resolve_label(column_labels, d["feature"])
 
 
+def _excel_safe(value):
+    """Neutralize CSV formula injection in cells we didn't generate ourselves.
+
+    The export is made to be opened in Excel, and lead data ultimately comes from
+    whoever filled the customer's capture form — a "name" like `=HYPERLINK(...)`
+    or `=cmd|...` would execute as a formula. Prefixing a `'` makes Excel treat
+    the cell as text (the standard OWASP mitigation).
+    """
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
+
+
 def _results_to_csv(results: list[dict], column_labels: dict) -> str:
     """Render scored results as CSV text: original columns + score/class/reasons.
 
@@ -179,9 +205,10 @@ def _results_to_csv(results: list[dict], column_labels: dict) -> str:
     base_cols = list(results[0]["lead_data"].keys()) if results else []
     fieldnames = base_cols + ["score_%", "classificacao", "principais_fatores"]
     writer = csv.DictWriter(buffer, fieldnames=fieldnames, extrasaction="ignore")
-    writer.writeheader()
+    # Column names come from the customer's CSV too — escape the header row as well.
+    csv.writer(buffer).writerow([_excel_safe(c) for c in fieldnames])
     for r in results:
-        row = dict(r["lead_data"])
+        row = {k: _excel_safe(v) for k, v in r["lead_data"].items()}
         row["score_%"] = round(r["score"] * 100, 1)
         row["classificacao"] = LABEL_PT.get(r["label"], r["label"])
         row["principais_fatores"] = reasons(r["top_drivers"])
@@ -221,9 +248,9 @@ def _new_leads_response(
 ):
     """Render the new-leads screen (form on top, optional error/results below)."""
     return templates.TemplateResponse(
+        request,
         "partials/_new_leads.html",
         {
-            "request": request,
             "error": error,
             "leads": leads,
             "total": total,
@@ -266,6 +293,7 @@ async def run_scoring(
             r["lead_data"] = {identifier: r["lead_data"][identifier]}
         else:
             r["lead_data"] = {}
+    _attach_recommendations(results)
 
     global_drivers = _compute_global_drivers(results)
 
@@ -290,9 +318,9 @@ async def run_scoring(
 
     counts = {label: sum(1 for r in results if r["label"] == label) for label in ("hot", "warm", "cold")}
     return templates.TemplateResponse(
+        request,
         "partials/_scores_table.html",
         {
-            "request": request,
             "leads": results[:PAGE_SIZE],
             "total": len(results),
             "counts": counts,
@@ -316,8 +344,9 @@ async def more_leads(
     model = await _active_model(db, tenant.id)
     if model is None:
         return templates.TemplateResponse(
+            request,
             "partials/_scores_rows.html",
-            {"request": request, "leads": [], "has_more": False, "start_rank": offset},
+            {"leads": [], "has_more": False, "start_rank": offset},
         )
 
     total = (
@@ -339,9 +368,9 @@ async def more_leads(
     ).scalars().all()
 
     return templates.TemplateResponse(
+        request,
         "partials/_scores_rows.html",
         {
-            "request": request,
             "leads": [_score_to_lead(s) for s in rows],
             "start_rank": offset,
             "next_offset": offset + PAGE_SIZE,
@@ -358,10 +387,21 @@ async def training_status(
     db: AsyncSession = Depends(get_db),
 ):
     """HTMX-polled training progress for one dataset's most recent model."""
+    # dataset_id chega como query string; um valor que não é UUID estouraria na
+    # comparação com a coluna UUID (500). Valor inválido = ninguém treinando isso.
+    try:
+        did = uuid.UUID(dataset_id)
+    except (TypeError, ValueError):
+        return templates.TemplateResponse(
+            request,
+            "partials/_training_status.html",
+            {"status": "failed", "dataset_id": ""},
+        )
+
     model = (
         await db.execute(
             select(MLModel)
-            .where(MLModel.tenant_id == tenant.id, MLModel.dataset_id == dataset_id)
+            .where(MLModel.tenant_id == tenant.id, MLModel.dataset_id == did)
             .order_by(MLModel.trained_at.desc())
             .limit(1)
         )
@@ -370,8 +410,9 @@ async def training_status(
     # No row yet → the background task is just starting; keep polling.
     status = model.status if model is not None else "training"
     return templates.TemplateResponse(
+        request,
         "partials/_training_status.html",
-        {"request": request, "status": status, "dataset_id": dataset_id},
+        {"status": status, "dataset_id": dataset_id},
     )
 
 
@@ -417,7 +458,7 @@ async def new_leads_page(
     """Page where the customer uploads a CSV of new leads to be scored."""
     model = await _active_model(db, tenant.id)
     return templates.TemplateResponse(
-        "pontuar_novos.html", {"request": request, "has_model": model is not None}
+        request, "pontuar_novos.html", {"has_model": model is not None}
     )
 
 
@@ -497,6 +538,7 @@ async def score_new_leads(
 
     results = await run_in_threadpool(score_leads, pipeline, df, feature_columns)
     _enrich_drivers(results, dataset.column_labels or {})
+    _attach_recommendations(results)
     counts = {label: sum(1 for r in results if r["label"] == label) for label in ("hot", "warm", "cold")}
 
     return _new_leads_response(

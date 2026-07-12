@@ -38,8 +38,10 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Hanken+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
 
-    <!-- HTMX — this is what makes the frontend feel like a SPA without writing JS -->
-    <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+    <!-- HTMX — this is what makes the frontend feel like a SPA without writing JS.
+         Self-hosted (v2.0.4): the pages show lead PII, so we don't hand script
+         execution on them to a third-party CDN. -->
+    <script src="/static/js/htmx.min.js"></script>
 
     <style>
         body { font-family: 'Hanken Grotesk', sans-serif; }

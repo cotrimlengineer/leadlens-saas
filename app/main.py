@@ -16,11 +16,14 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.dependencies import get_current_tenant, get_db
 from app.models import MLModel, Score, Tenant
+from engine.recommendations import recommend_action
 
 APP_DIR = Path(__file__).resolve().parent
 logger = logging.getLogger(__name__)
+settings = get_settings()
 
 
 @asynccontextmanager
@@ -50,6 +53,39 @@ app.mount("/static", StaticFiles(directory=APP_DIR / "static"), name="static")
 
 # Jinja2 templates — this is what renders the HTML pages
 templates = Jinja2Templates(directory=APP_DIR / "templates")
+
+
+# --- Security headers on every response ---
+# The pages show lead PII, so we lock down what browsers may do with them:
+# no framing (clickjacking), no MIME sniffing, scripts/styles only from us and
+# the few CDNs we actually use, forms only submit to ourselves.
+_CSP = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src https://fonts.gstatic.com; "
+    "img-src 'self' data:; "
+    "connect-src 'self'; "
+    "object-src 'none'; "
+    "frame-ancestors 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'"
+)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Content-Security-Policy", _CSP)
+    if not settings.is_dev:
+        # Only meaningful over HTTPS; skipped in dev so localhost isn't pinned.
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+    return response
 
 
 # --- Auth gate: a 401 from get_current_tenant means "not logged in" ---
@@ -84,15 +120,15 @@ app.include_router(scoring.router)
 @app.get("/")
 async def index(request: Request):
     signup_success = request.query_params.get("signup_success")
-    context = {"request": request}
+    context = {}
     if signup_success:
         context["success"] = "Conta criada com sucesso! Faça login."
-    return templates.TemplateResponse("login.html", context)
+    return templates.TemplateResponse(request, "login.html", context)
 
 
 @app.get("/cadastro")
 async def signup_page(request: Request):
-    return templates.TemplateResponse("signup.html", {"request": request})
+    return templates.TemplateResponse(request, "signup.html")
 
 
 @app.post("/cadastro")
@@ -105,15 +141,17 @@ async def signup(request: Request):
 
     if not email or not password or not password_confirm:
         return templates.TemplateResponse(
+            request,
             "signup.html",
-            {"request": request, "error": "Todos os campos são obrigatórios"},
+            {"error": "Todos os campos são obrigatórios"},
             status_code=400,
         )
 
     if password != password_confirm:
         return templates.TemplateResponse(
+            request,
             "signup.html",
-            {"request": request, "error": "As senhas não correspondem"},
+            {"error": "As senhas não correspondem"},
             status_code=400,
         )
 
@@ -137,8 +175,9 @@ async def signup(request: Request):
         # Generic message to the user; real reason stays in the server log (no PII).
         logger.warning("Falha no cadastro.", exc_info=True)
         return templates.TemplateResponse(
+            request,
             "signup.html",
-            {"request": request, "error": "Não foi possível criar a conta. Verifique os dados e tente novamente."},
+            {"error": "Não foi possível criar a conta. Verifique os dados e tente novamente."},
             status_code=400,
         )
 
@@ -186,6 +225,11 @@ async def dashboard(
                     "score": s.score,
                     "label": s.label,
                     "top_drivers": (s.top_drivers or {}).get("drivers", []),
+                    "recommendation": recommend_action(
+                        score=s.score,
+                        label=s.label,
+                        top_drivers=(s.top_drivers or {}).get("drivers", []),
+                    ),
                 }
                 for s in rows
             ]
@@ -203,9 +247,9 @@ async def dashboard(
             global_drivers = (active_model.metrics or {}).get("global_drivers", [])
 
     return templates.TemplateResponse(
+        request,
         "dashboard.html",
         {
-            "request": request,
             "tenant": tenant,
             "saved": saved,
             "treinando": treinando,
