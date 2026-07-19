@@ -8,7 +8,6 @@ auth tenant. The endpoints also need the tenant's active model, so instead of a
 real database we patch `_load_active_pipeline` to return a pipeline we train
 in-process from the bundled sample CSV (engine.trainer.train_pipeline is pure).
 """
-import io
 import uuid
 from pathlib import Path
 
@@ -19,7 +18,7 @@ from fastapi.testclient import TestClient
 import app.routers.scoring as scoring
 from app.dependencies import get_current_tenant, get_db
 from app.main import app
-from engine.storage import delete_tenant_files, new_leads_csv_path, save_new_leads_csv
+from engine.storage import delete_tenant_files, save_new_leads_csv
 from engine.trainer import train_pipeline
 
 SAMPLE_DIR = Path(__file__).resolve().parent.parent / "app" / "static"

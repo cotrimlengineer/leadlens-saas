@@ -3,15 +3,14 @@ import base64
 import hashlib
 import logging
 import secrets
+from pathlib import Path
 from urllib.parse import urlencode
 
 import httpx
-from fastapi import APIRouter, Request, HTTPException, status
+from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import RedirectResponse, HTMLResponse
+from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
-from pathlib import Path
-import json
 
 from app.config import get_settings
 from app.dependencies import ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE
@@ -136,7 +135,7 @@ async def signup(request: Request):
         from supabase import create_client
         supabase = create_client(settings.supabase_url, settings.supabase_anon_key)
 
-        response = supabase.auth.sign_up({
+        supabase.auth.sign_up({
             "email": email,
             "password": password,
         })

@@ -256,6 +256,7 @@ async def signup(request: Request):
 
     try:
         from supabase import create_client
+
         from app.config import get_settings
         settings = get_settings()
         supabase = create_client(settings.supabase_url, settings.supabase_anon_key)

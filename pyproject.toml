@@ -54,10 +54,17 @@ dev = [
 
 [tool.ruff]
 target-version = "py311"
-line-length = 100
+line-length = 120
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "W"]
+# N803/N806: X maiúsculo é a convenção do scikit-learn para matrizes de features.
+# N818: ScoringUnavailable já é API interna estabelecida.
+ignore = ["N803", "N806", "N818"]
+
+[tool.ruff.lint.per-file-ignores]
+# Routers são importados depois da criação do app de propósito (evita ciclo).
+"app/main.py" = ["E402"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

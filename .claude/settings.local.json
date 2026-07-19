@@ -103,7 +103,16 @@
       "PowerShell(python -m pytest tests/test_google_oauth.py -q 2>$null)",
       "PowerShell(python -m pytest tests/test_llm.py -q 2>$null)",
       "Bash(git -C \"c:/Users/Dev Local/Desktop/leadlens-saas\" status --short)",
-      "Bash(git -C \"c:/Users/Dev Local/Desktop/leadlens-saas\" log --oneline -5)"
+      "Bash(git -C \"c:/Users/Dev Local/Desktop/leadlens-saas\" log --oneline -5)",
+      "PowerShell(git -C \"c:\\\\Users\\\\Dev Local\\\\Desktop\\\\leadlens-saas\" add app/templates/app_base.html app/templates/dashboard.html app/templates/datasets.html app/templates/partials/_training_status.html app/templates/pontuar_novos.html app/templates/simulador.html app/templates/upload.html app/routers/datasets.py app/routers/scoring.py)",
+      "PowerShell(git -C \"c:\\\\Users\\\\Dev Local\\\\Desktop\\\\leadlens-saas\" add .github/workflows/ci.yml render.yaml .claude/settings.json)",
+      "PowerShell(git -C \"c:\\\\Users\\\\Dev Local\\\\Desktop\\\\leadlens-saas\" status --short)",
+      "PowerShell(git -C \"c:\\\\Users\\\\Dev Local\\\\Desktop\\\\leadlens-saas\" push origin master)",
+      "PowerShell(gh run list --repo cotrimlengineer/leadlens-saas --limit 3)",
+      "PowerShell(try { $r = Invoke-RestMethod -Uri \"https://api.github.com/repos/cotrimlengineer/leadlens-saas/actions/runs?per_page=3\" -ErrorAction Stop; $r.workflow_runs | Select-Object name, status, conclusion, head_sha, html_url | Format-List } catch { $_.Exception.Message })",
+      "PowerShell(.venv\\\\Scripts\\\\python.exe -m ruff check app engine tests)",
+      "PowerShell(.venv\\\\Scripts\\\\python.exe -m ruff check app engine tests --fix)",
+      "PowerShell(.venv\\\\Scripts\\\\python.exe -m ruff check app engine tests --statistics)"
     ]
   }
 }
