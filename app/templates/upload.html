@@ -1,26 +1,10 @@
-{% extends "base.html" %}
+{% extends "app_base.html" %}
+{% set active = "upload" %}
+{% set page_width = "max-w-3xl" %}
 
 {% block title %}Leadlens — Enviar CSV{% endblock %}
 
-{% block content %}
-<div class="min-h-screen bg-ink">
-    <!-- Navigation bar -->
-    <nav class="border-b border-line bg-surface">
-        <div class="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
-            <a href="/dashboard" class="flex items-center gap-2.5">
-                <div class="w-6 h-6 rounded-md bg-gradient-to-br from-hot to-gold relative">
-                    <div class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-ink"></div>
-                </div>
-                <span class="font-display font-extrabold text-lg">Leadlens</span>
-            </a>
-            <form action="/auth/logout" method="post">
-                <button type="submit" class="text-sm text-muted hover:text-text transition">Sair</button>
-            </form>
-        </div>
-    </nav>
-
-    <!-- Main content -->
-    <div class="max-w-3xl mx-auto px-6 py-12">
+{% block page %}
         <div class="mb-8">
             <h1 class="text-3xl font-bold mb-2">Enviar CSV de leads</h1>
             <p class="text-muted">
@@ -47,6 +31,4 @@
                 </button>
             </form>
         </div>
-    </div>
-</div>
 {% endblock %}

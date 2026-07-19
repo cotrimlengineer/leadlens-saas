@@ -1,33 +1,11 @@
-{% extends "base.html" %}
+{% extends "app_base.html" %}
+{% set active = "simulador" %}
+{% set page_width = "max-w-5xl" %}
 
 {% block title %}Leadlens — Simulador E se?{% endblock %}
 
-{% block content %}
-<div class="min-h-screen bg-ink">
-    <!-- Navigation bar -->
-    <nav class="border-b border-line bg-surface">
-        <div class="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
-            <a href="/dashboard" class="flex items-center gap-2.5">
-                <div class="w-6 h-6 rounded-md bg-gradient-to-br from-hot to-gold relative">
-                    <div class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-ink"></div>
-                </div>
-                <span class="font-display font-extrabold text-lg">Leadlens</span>
-            </a>
-            <form action="/auth/logout" method="post">
-                <button type="submit" class="text-sm text-muted hover:text-text transition">Sair</button>
-            </form>
-        </div>
-    </nav>
-
-    <!-- Main content -->
-    <div class="max-w-5xl mx-auto px-6 py-12">
+{% block page %}
         <div class="mb-8">
-            <a href="/dashboard" class="mb-4 inline-flex items-center gap-1.5 text-sm text-muted transition hover:text-text">
-                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
-                </svg>
-                Voltar ao dashboard
-            </a>
             <h1 class="text-3xl font-bold mb-2">Simulador "E se?"</h1>
             <p class="text-muted max-w-2xl">
                 Monte um cenário de lead e pergunte ao seu modelo:
@@ -112,6 +90,4 @@
             </div>
         </div>
         {% endif %}
-    </div>
-</div>
 {% endblock %}

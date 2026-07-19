@@ -1,4 +1,5 @@
-{% extends "base.html" %}
+{% extends "app_base.html" %}
+{% set active = "dashboard" %}
 
 {% block title %}Leadlens — Dashboard{% endblock %}
 
@@ -8,28 +9,7 @@
 <script src="/static/js/chart.umd.min.js"></script>
 {% endblock %}
 
-{% block content %}
-<div class="min-h-screen bg-ink">
-    <!-- Navigation bar -->
-    <nav class="border-b border-line bg-surface">
-        <div class="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
-            <div class="flex items-center gap-2.5">
-                <div class="w-6 h-6 rounded-md bg-gradient-to-br from-hot to-gold relative">
-                    <div class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-ink"></div>
-                </div>
-                <span class="font-display font-extrabold text-lg">Leadlens</span>
-            </div>
-            <div class="flex items-center gap-6">
-                <a href="/datasets" class="text-sm text-muted hover:text-text transition">Meus dados</a>
-                <form action="/auth/logout" method="post">
-                    <button type="submit" class="text-sm text-muted hover:text-text transition">Sair</button>
-                </form>
-            </div>
-        </div>
-    </nav>
-
-    <!-- Main content -->
-    <div class="max-w-7xl mx-auto px-6 py-8">
+{% block page %}
         {% if saved %}
         <div class="mb-6 flex items-center gap-3 rounded-lg border border-success/40 bg-success/10 px-4 py-3 text-sm text-text">
             <svg class="h-5 w-5 flex-shrink-0 text-success" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -54,22 +34,36 @@
              hx-get="/scoring/status?dataset_id={{ treinando }}"
              hx-trigger="load delay:2s"
              hx-swap="outerHTML"
-             class="mb-6 flex items-center gap-3 rounded-lg border border-gold/40 bg-gold/10 px-4 py-3 text-sm text-text">
-            <svg class="h-5 w-5 flex-shrink-0 animate-spin text-gold" fill="none" viewBox="0 0 24 24">
-                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.37 0 0 5.37 0 12h4z"></path>
-            </svg>
-            <span>Treinando seu modelo… isso leva alguns instantes. Pode deixar essa página aberta.</span>
+             class="mb-6 overflow-hidden rounded-xl border border-gold/40 bg-surface">
+            <div class="flex items-center gap-4 px-5 py-4">
+                <div class="relative flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-gold/10">
+                    <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-gold/20"></span>
+                    <svg class="h-5 w-5 text-gold" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                    </svg>
+                </div>
+                <div>
+                    <p class="text-sm font-semibold text-text">Treinando seu modelo…</p>
+                    <p class="mt-0.5 text-xs text-muted">Lendo seus leads, aprendendo os padrões de conversão e preparando as explicações. Pode deixar essa página aberta.</p>
+                </div>
+            </div>
+            <div class="relative h-1 w-full bg-surface-2">
+                <div class="progress-sweep"></div>
+            </div>
         </div>
         {% endif %}
 
         <div class="mb-8">
             <h1 class="text-3xl font-bold mb-2">Bem-vindo ao Leadlens</h1>
-            {% if active_model %}
-            <p class="text-muted">Seus leads ranqueados, o porquê de cada score e a próxima ação de cada um</p>
-            {% else %}
-            <p class="text-muted">Comece enviando um CSV de leads para treinar seu primeiro modelo</p>
-            {% endif %}
+            <p class="max-w-2xl text-lg text-muted">
+                Faça seus dados
+                <span class="bg-gradient-to-r from-hot to-gold bg-clip-text font-semibold text-transparent">trabalharem por você</span>
+                {% if active_model %}
+                — veja quem está pronto para comprar e <span class="font-medium text-text">entenda o porquê</span> de cada score.
+                {% else %}
+                — envie seus leads, treine um modelo e <span class="font-medium text-text">entenda o porquê</span> de cada score.
+                {% endif %}
+            </p>
         </div>
 
         {# Onboarding checklist: shown until the first full cycle (upload → treino →
@@ -254,6 +248,4 @@
             </form>
         </div>
         {% endif %}
-    </div>
-</div>
 {% endblock %}

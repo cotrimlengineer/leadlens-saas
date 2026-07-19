@@ -1,0 +1,180 @@
+{# app_base.html — shell das páginas logadas: sidebar fixa à esquerda (desktop)
+   + topbar com menu (mobile). Páginas herdam daqui e preenchem {% block page %}.
+
+   Contrato com as páginas filhas:
+     {% set active = "dashboard" %}   ← qual item da sidebar acende
+     {% set page_width = "max-w-3xl" %} (opcional; padrão max-w-7xl)
+     {% block page %} conteúdo {% endblock %}
+
+   O e-mail no rodapé da sidebar só aparece se a rota passar `tenant` no
+   contexto — páginas sem ele degradam para o rodapé genérico. #}
+{% extends "base.html" %}
+
+{% macro nav_item(key, href, label) %}
+<a href="{{ href }}"
+   class="group flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition
+          {% if active == key %}bg-surface-2 text-text{% else %}text-muted hover:bg-surface-2/60 hover:text-text{% endif %}">
+    <span class="flex h-5 w-5 items-center justify-center {% if active == key %}text-hot{% else %}text-muted group-hover:text-text{% endif %}">
+        {{ caller() }}
+    </span>
+    {{ label }}
+    {% if active == key %}
+    <span class="ml-auto h-1.5 w-1.5 rounded-full bg-hot"></span>
+    {% endif %}
+</a>
+{% endmacro %}
+
+{% block content %}
+<style>
+    /* Entrada suave do conteúdo a cada navegação */
+    @keyframes fade-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+    .page-enter { animation: fade-up .4s ease-out both; }
+
+    /* Varredura indeterminada: usada na barra global do topo e no card de treino */
+    @keyframes bar-sweep { 0% { left: -40%; width: 40%; } 50% { width: 55%; } 100% { left: 100%; width: 40%; } }
+    .progress-sweep {
+        position: absolute; top: 0; bottom: 0; border-radius: 9999px;
+        background: linear-gradient(90deg, #FF5C38, #FFC24B);
+        animation: bar-sweep 1.4s ease-in-out infinite;
+    }
+
+    /* Barra de carregamento global (aparece com body.loading) */
+    #loadbar {
+        position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 100;
+        overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .2s;
+    }
+    body.loading #loadbar { opacity: 1; }
+</style>
+
+<div id="loadbar" aria-hidden="true"><div class="progress-sweep"></div></div>
+
+<div class="min-h-screen bg-ink">
+
+    <!-- Backdrop do menu mobile -->
+    <div id="sidebar-backdrop" onclick="toggleSidebar()"
+         class="fixed inset-0 z-30 hidden bg-ink/70 backdrop-blur-sm lg:hidden"></div>
+
+    <!-- ===== Sidebar ===== -->
+    <aside id="sidebar"
+           class="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-line bg-surface lg:flex">
+
+        <!-- Logo -->
+        <div class="flex items-center gap-2.5 border-b border-line px-5 py-5">
+            <div class="relative h-7 w-7 rounded-md bg-gradient-to-br from-hot to-gold">
+                <div class="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-ink"></div>
+            </div>
+            <span class="font-display text-lg font-extrabold tracking-tight">Leadlens</span>
+        </div>
+
+        <!-- Navegação -->
+        <nav class="flex-1 space-y-6 overflow-y-auto px-3 py-5">
+            <div>
+                <p class="mb-2 px-3 text-[11px] font-semibold uppercase tracking-widest text-muted/70">Visão geral</p>
+                {% call nav_item("dashboard", "/dashboard", "Dashboard") %}
+                <svg class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l9-9 9 9M5 10v10a1 1 0 001 1h3a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1h3a1 1 0 001-1V10"></path>
+                </svg>
+                {% endcall %}
+            </div>
+
+            <div>
+                <p class="mb-2 px-3 text-[11px] font-semibold uppercase tracking-widest text-muted/70">Leads</p>
+                {% call nav_item("novos", "/scoring/novos", "Pontuar novos") %}
+                <svg class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                </svg>
+                {% endcall %}
+                {% call nav_item("simulador", "/scoring/simulador", 'Simulador "E se?"') %}
+                <svg class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                </svg>
+                {% endcall %}
+            </div>
+
+            <div>
+                <p class="mb-2 px-3 text-[11px] font-semibold uppercase tracking-widest text-muted/70">Dados</p>
+                {% call nav_item("datasets", "/datasets", "Meus dados") %}
+                <svg class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 7c0-1.657 3.582-3 8-3s8 1.343 8 3-3.582 3-8 3-8-1.343-8-3zM4 7v10c0 1.657 3.582 3 8 3s8-1.343 8-3V7M4 12c0 1.657 3.582 3 8 3s8-1.343 8-3"></path>
+                </svg>
+                {% endcall %}
+                {% call nav_item("upload", "/datasets/upload", "Enviar CSV") %}
+                <svg class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M12 4v12m0-12l-4 4m4-4l4 4"></path>
+                </svg>
+                {% endcall %}
+            </div>
+        </nav>
+
+        <!-- Rodapé: usuário + sair -->
+        <div class="border-t border-line px-4 py-4">
+            {% if tenant is defined and tenant and tenant.email is defined and tenant.email %}
+            <div class="mb-3 flex items-center gap-3 px-1">
+                <div class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-cold/60 to-cold/20 font-mono text-xs font-bold text-text">
+                    {{ tenant.email[0]|upper }}
+                </div>
+                <div class="min-w-0">
+                    <p class="truncate text-sm font-medium text-text">{{ tenant.email }}</p>
+                    <p class="text-[11px] uppercase tracking-wide text-muted">plano {{ tenant.plan }}</p>
+                </div>
+            </div>
+            {% endif %}
+            <form action="/auth/logout" method="post">
+                <button type="submit"
+                        class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-muted transition hover:bg-surface-2/60 hover:text-text">
+                    <svg class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
+                    </svg>
+                    Sair
+                </button>
+            </form>
+        </div>
+    </aside>
+
+    <!-- ===== Topbar mobile ===== -->
+    <header class="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-surface px-4 py-3 lg:hidden">
+        <a href="/dashboard" class="flex items-center gap-2">
+            <div class="relative h-6 w-6 rounded-md bg-gradient-to-br from-hot to-gold">
+                <div class="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-ink"></div>
+            </div>
+            <span class="font-display font-extrabold">Leadlens</span>
+        </a>
+        <button onclick="toggleSidebar()" aria-label="Abrir menu"
+                class="rounded-lg border border-line p-2 text-muted transition hover:text-text">
+            <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"></path>
+            </svg>
+        </button>
+    </header>
+
+    <!-- ===== Conteúdo ===== -->
+    <main class="lg:pl-64">
+        <div class="page-enter mx-auto {{ page_width | default('max-w-7xl') }} px-6 py-8 lg:px-10 lg:py-10">
+            {% block page %}{% endblock %}
+        </div>
+    </main>
+</div>
+
+<script>
+    function toggleSidebar() {
+        document.getElementById('sidebar').classList.toggle('hidden');
+        document.getElementById('sidebar-backdrop').classList.toggle('hidden');
+    }
+
+    // Barra de carregamento global: acende ao navegar entre páginas e durante
+    // requisições HTMX. O poll do treino fica de fora — o card dele já tem a
+    // própria barra, e piscar o topo a cada 2s distrai.
+    (function () {
+        var show = function () { document.body.classList.add('loading'); };
+        var hide = function () { document.body.classList.remove('loading'); };
+        document.addEventListener('htmx:beforeRequest', function (evt) {
+            if (evt.detail.elt && evt.detail.elt.closest('#training-status')) return;
+            show();
+        });
+        document.addEventListener('htmx:afterSettle', hide);
+        document.addEventListener('htmx:responseError', hide);
+        document.addEventListener('htmx:sendError', hide);
+        window.addEventListener('beforeunload', show);
+    })();
+</script>
+{% endblock %}

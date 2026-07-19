@@ -147,7 +147,7 @@ def _detect_columns(df: pd.DataFrame) -> list[dict]:
 @router.get("/upload")
 async def upload_page(request: Request, tenant: Tenant = Depends(get_current_tenant)):
     """Show the upload screen (drop zone)."""
-    return templates.TemplateResponse(request, "upload.html")
+    return templates.TemplateResponse(request, "upload.html", {"tenant": tenant})
 
 
 @router.post("/upload")
@@ -507,6 +507,7 @@ async def list_datasets(
         request,
         "datasets.html",
         {
+            "tenant": tenant,
             "items": items,
             "erro": request.query_params.get("erro"),
             "apagado": request.query_params.get("apagado"),

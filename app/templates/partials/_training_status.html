@@ -9,12 +9,22 @@
      hx-get="/scoring/status?dataset_id={{ dataset_id }}"
      hx-trigger="load delay:2s"
      hx-swap="outerHTML"
-     class="mb-6 flex items-center gap-3 rounded-lg border border-gold/40 bg-gold/10 px-4 py-3 text-sm text-text">
-    <svg class="h-5 w-5 flex-shrink-0 animate-spin text-gold" fill="none" viewBox="0 0 24 24">
-        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.37 0 0 5.37 0 12h4z"></path>
-    </svg>
-    <span>Treinando seu modelo… isso leva alguns instantes. Pode deixar essa página aberta.</span>
+     class="mb-6 overflow-hidden rounded-xl border border-gold/40 bg-surface">
+    <div class="flex items-center gap-4 px-5 py-4">
+        <div class="relative flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-gold/10">
+            <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-gold/20"></span>
+            <svg class="h-5 w-5 text-gold" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+            </svg>
+        </div>
+        <div>
+            <p class="text-sm font-semibold text-text">Treinando seu modelo…</p>
+            <p class="mt-0.5 text-xs text-muted">Lendo seus leads, aprendendo os padrões de conversão e preparando as explicações. Pode deixar essa página aberta.</p>
+        </div>
+    </div>
+    <div class="relative h-1 w-full bg-surface-2">
+        <div class="progress-sweep"></div>
+    </div>
 </div>
 
 {% elif status == "ready" %}

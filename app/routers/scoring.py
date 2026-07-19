@@ -475,7 +475,7 @@ async def new_leads_page(
     """Page where the customer uploads a CSV of new leads to be scored."""
     model = await _active_model(db, tenant.id)
     return templates.TemplateResponse(
-        request, "pontuar_novos.html", {"has_model": model is not None}
+        request, "pontuar_novos.html", {"tenant": tenant, "has_model": model is not None}
     )
 
 
@@ -638,7 +638,7 @@ async def whatif_page(
         model, dataset, pipeline, df = await _load_scoring_inputs(db, tenant)
     except ScoringUnavailable as exc:
         return templates.TemplateResponse(
-            request, "simulador.html", {"specs": None, "unavailable": str(exc)}
+            request, "simulador.html", {"tenant": tenant, "specs": None, "unavailable": str(exc)}
         )
 
     numeric, categorical = split_features(dataset.column_mapping, dataset.target_column)
@@ -648,7 +648,7 @@ async def whatif_page(
         spec["label"] = resolve_label(column_labels, spec["name"])
 
     return templates.TemplateResponse(
-        request, "simulador.html", {"specs": specs, "unavailable": None}
+        request, "simulador.html", {"tenant": tenant, "specs": specs, "unavailable": None}
     )
 
 
