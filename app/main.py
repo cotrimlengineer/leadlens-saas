@@ -8,9 +8,10 @@ the database lifecycle. Run it with:
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, Request, status
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
@@ -18,7 +19,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.dependencies import get_current_tenant, get_db
-from app.models import MLModel, Score, Tenant
+from app.models import Dataset, MLModel, Score, Tenant
+from app.ratelimit import limiter
+from engine.llm import configure_llm
 from engine.recommendations import recommend_action
 
 APP_DIR = Path(__file__).resolve().parent
@@ -36,6 +39,8 @@ async def lifespan(app: FastAPI):
     """
     # startup
     print("Leadlens starting up...")
+    # Liga o Gemini se houver chave no .env; sem chave, tudo segue por regras.
+    configure_llm(settings.gemini_api_key)
     yield
     # shutdown
     print("Leadlens shutting down...")
@@ -86,6 +91,90 @@ async def security_headers(request: Request, call_next):
             "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
         )
     return response
+
+
+# --- CSRF: enforce same-origin on state-changing requests ---
+# First layer is SameSite=Lax on the session cookie; this is the second.
+# Browsers attach Sec-Fetch-Site and/or Origin to unsafe methods — a POST
+# forged from another site arrives as "cross-site" / mismatched Origin and is
+# rejected before any handler runs. Requests without browser markers (curl,
+# tests, monitors) pass: CSRF is a browser-only attack — outside a browser the
+# session cookie wouldn't be attached in the first place.
+
+_UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+_CSRF_BLOCKED_HTML = (
+    "<div style='font-family:sans-serif;padding:2rem'>"
+    "Requisição bloqueada por segurança (origem cruzada). "
+    "Abra o Leadlens diretamente e tente novamente.</div>"
+)
+
+
+def _is_cross_site(request: Request) -> bool:
+    fetch_site = request.headers.get("sec-fetch-site")
+    if fetch_site is not None:
+        # "same-origin" / "same-site" / "none" (navegação direta) são legítimos.
+        return fetch_site == "cross-site"
+    origin = request.headers.get("origin")
+    if origin:
+        if origin == "null":  # sandbox/redirect opaco: sem como verificar, bloqueia
+            return True
+        return urlparse(origin).netloc.lower() != (request.headers.get("host") or "").lower()
+    return False
+
+
+@app.middleware("http")
+async def csrf_same_origin(request: Request, call_next):
+    if request.method in _UNSAFE_METHODS and _is_cross_site(request):
+        logger.warning(
+            "POST cross-site bloqueado: path=%s origin=%s",
+            request.url.path, request.headers.get("origin"),
+        )
+        return HTMLResponse(_CSRF_BLOCKED_HTML, status_code=403)
+    return await call_next(request)
+
+
+# --- Rate limiting nas rotas sensíveis ---
+# (método, path) -> (máx. requisições, janela em segundos), por IP. Freia brute
+# force de senha e abuso de upload/treino — os endpoints caros ou de credencial.
+
+_RATE_RULES: dict[tuple[str, str], tuple[int, int]] = {
+    ("POST", "/auth/login"): (5, 60),
+    ("POST", "/auth/signup"): (5, 300),
+    ("POST", "/cadastro"): (5, 300),
+    ("POST", "/datasets/upload"): (10, 60),
+    ("POST", "/datasets/demo"): (3, 60),
+    ("POST", "/scoring/novos"): (10, 60),
+}
+
+_RATE_LIMITED_HTML = (
+    "<div style='font-family:sans-serif;padding:2rem'>"
+    "Muitas tentativas em pouco tempo. Aguarde um instante e tente de novo.</div>"
+)
+
+
+def _client_ip(request: Request) -> str:
+    # Atrás do proxy do Render/host, o IP real vem no X-Forwarded-For (primeiro
+    # valor). Direto (dev), é o peer da conexão. XFF é confiável apenas porque o
+    # proxy da plataforma o define; não expor a app sem proxy em produção.
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "desconhecido"
+
+
+@app.middleware("http")
+async def rate_limit(request: Request, call_next):
+    rule = _RATE_RULES.get((request.method, request.url.path))
+    if rule is not None:
+        max_requests, window = rule
+        key = f"{request.url.path}|{_client_ip(request)}"
+        if not limiter.allow(key, max_requests, window):
+            logger.warning("Rate limit atingido: path=%s", request.url.path)
+            return HTMLResponse(
+                _RATE_LIMITED_HTML, status_code=429, headers={"Retry-After": str(window)}
+            )
+    return await call_next(request)
 
 
 # --- Auth gate: a 401 from get_current_tenant means "not logged in" ---
@@ -155,6 +244,16 @@ async def signup(request: Request):
             status_code=400,
         )
 
+    # Mesmo mínimo configurado no Supabase; validar aqui dá mensagem amigável
+    # em pt-BR em vez do erro genérico do provedor.
+    if len(password) < 8:
+        return templates.TemplateResponse(
+            request,
+            "signup.html",
+            {"error": "A senha precisa ter pelo menos 8 caracteres."},
+            status_code=400,
+        )
+
     try:
         from supabase import create_client
         from app.config import get_settings
@@ -192,6 +291,13 @@ async def dashboard(
     saved = request.query_params.get("saved")
     treinando = request.query_params.get("treinando")  # the dataset_id being trained
     apagado = request.query_params.get("apagado")  # set after a "apagar tudo"
+
+    # Whether ANY dataset exists — drives the onboarding checklist's first step.
+    has_dataset = (
+        await db.execute(
+            select(func.count()).select_from(Dataset).where(Dataset.tenant_id == tenant.id)
+        )
+    ).scalar_one() > 0
 
     # Active model = the ready one we score with (drives the "Pontuar leads" panel).
     active_model = (
@@ -254,6 +360,7 @@ async def dashboard(
             "saved": saved,
             "treinando": treinando,
             "apagado": apagado,
+            "has_dataset": has_dataset,
             "active_model": active_model,
             "leads": leads,
             "total": total,

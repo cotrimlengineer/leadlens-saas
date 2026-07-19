@@ -37,6 +37,18 @@
 </div>
 {% endif %}
 
+{% if metrics and metrics.ai_summary %}
+<!-- "Leitura da IA": resumo da carteira gerado 1x por scoring e salvo em
+     metrics — recarregar a página não chama o LLM de novo. -->
+<div class="mb-5 rounded-xl border border-cold/30 bg-cold/5 px-5 py-4">
+    <p class="text-xs font-semibold uppercase tracking-wide text-cold">✨ Leitura da IA</p>
+    <p class="mt-1.5 text-sm leading-relaxed text-text">{{ metrics.ai_summary }}</p>
+    <p class="mt-1.5 text-xs text-muted">
+        Gerada a partir dos padrões do seu ranking — nenhum dado pessoal dos leads é enviado.
+    </p>
+</div>
+{% endif %}
+
 <!-- Summary cards -->
 <div class="mb-5 grid grid-cols-3 gap-3">
     <div class="rounded-lg border border-hot/30 bg-hot/5 px-4 py-3">

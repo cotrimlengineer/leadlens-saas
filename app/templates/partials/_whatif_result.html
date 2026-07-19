@@ -1,0 +1,87 @@
+{# Result of one "E se?" simulation, swapped into #whatif-result by HTMX.
+
+   Expects either `error` (friendly pt-BR message) or `r`:
+   {score, label, percentile, typical_score, delta_vs_typical, top_drivers,
+    recommendation}. #}
+
+{% if error %}
+<div class="flex items-start gap-3 rounded-lg border border-hot/40 bg-hot/10 px-4 py-3 text-sm text-text">
+    <svg class="mt-0.5 h-5 w-5 flex-shrink-0 text-hot" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
+    </svg>
+    <span>{{ error }}</span>
+</div>
+{% else %}
+<div class="rounded-2xl border border-line bg-surface p-6">
+    <p class="text-xs font-semibold uppercase tracking-wide text-muted">Resultado do cenário</p>
+
+    <div class="mt-3 flex items-end justify-between">
+        <div class="font-mono text-5xl font-bold
+                    {% if r.label == 'hot' %}text-hot{% elif r.label == 'warm' %}text-gold{% else %}text-cold{% endif %}">
+            {{ "%.0f"|format(r.score * 100) }}%
+        </div>
+        {% if r.label == "hot" %}
+        <span class="rounded-full bg-hot/15 px-3 py-1 text-sm font-semibold text-hot">quente</span>
+        {% elif r.label == "warm" %}
+        <span class="rounded-full bg-gold/15 px-3 py-1 text-sm font-semibold text-gold">morno</span>
+        {% else %}
+        <span class="rounded-full bg-cold/15 px-3 py-1 text-sm font-semibold text-cold">frio</span>
+        {% endif %}
+    </div>
+    <p class="mt-1 text-sm text-muted">chance estimada de conversão</p>
+
+    {% set delta_pts = r.delta_vs_typical * 100 %}
+    <div class="mt-4 space-y-2 border-t border-line pt-4 text-sm">
+        <div class="flex items-center justify-between">
+            <span class="text-muted">vs. lead típico da sua base ({{ "%.0f"|format(r.typical_score * 100) }}%)</span>
+            {% if delta_pts >= 0.5 %}
+            <span class="font-mono font-semibold text-success">▲ +{{ "%.0f"|format(delta_pts) }} pts</span>
+            {% elif delta_pts <= -0.5 %}
+            <span class="font-mono font-semibold text-hot">▼ {{ "%.0f"|format(delta_pts) }} pts</span>
+            {% else %}
+            <span class="font-mono font-semibold text-muted">≈ igual</span>
+            {% endif %}
+        </div>
+        <div class="flex items-center justify-between">
+            <span class="text-muted">posição no seu histórico</span>
+            <span class="font-mono text-text">melhor ou igual a {{ "%.0f"|format(r.percentile) }}% dos leads</span>
+        </div>
+    </div>
+
+    {% if r.top_drivers %}
+    <div class="mt-4 border-t border-line pt-4">
+        <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">O que pesou neste cenário</p>
+        <ul class="space-y-1.5">
+            {% for d in r.top_drivers %}
+            <li class="flex items-center gap-2 text-sm">
+                {% if d.direction == "aumenta" %}
+                <span class="text-success">▲</span>
+                {% else %}
+                <span class="text-hot">▼</span>
+                {% endif %}
+                <span class="text-text">{{ d.label or d.feature }}</span>
+                <span class="text-muted">
+                    {% if d.value is none %}(não informado){% else %}= {{ d.value }}{% endif %}
+                </span>
+            </li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
+    {% if r.recommendation %}
+    <div class="mt-4 rounded-lg border border-gold/30 bg-gold/5 px-4 py-3">
+        <p class="text-xs font-semibold uppercase tracking-wide text-gold">
+            🎯 Próxima ação <span class="normal-case font-normal text-muted">· lead {{ r.recommendation.tier_label }}</span>
+        </p>
+        <p class="mt-1.5 text-sm font-medium text-text">{{ r.recommendation.action }}</p>
+        <p class="mt-1 text-sm text-muted">{{ r.recommendation.reason }}</p>
+    </div>
+    {% endif %}
+
+    <p class="mt-4 text-xs text-muted">
+        Mude um valor no formulário e simule de novo para comparar cenários.
+    </p>
+</div>
+{% endif %}

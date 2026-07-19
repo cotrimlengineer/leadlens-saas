@@ -19,9 +19,12 @@
                 </div>
                 <span class="font-display font-extrabold text-lg">Leadlens</span>
             </div>
-            <form action="/auth/logout" method="post">
-                <button type="submit" class="text-sm text-muted hover:text-text transition">Sair</button>
-            </form>
+            <div class="flex items-center gap-6">
+                <a href="/datasets" class="text-sm text-muted hover:text-text transition">Meus dados</a>
+                <form action="/auth/logout" method="post">
+                    <button type="submit" class="text-sm text-muted hover:text-text transition">Sair</button>
+                </form>
+            </div>
         </div>
     </nav>
 
@@ -62,8 +65,69 @@
 
         <div class="mb-8">
             <h1 class="text-3xl font-bold mb-2">Bem-vindo ao Leadlens</h1>
+            {% if active_model %}
+            <p class="text-muted">Seus leads ranqueados, o porquê de cada score e a próxima ação de cada um</p>
+            {% else %}
             <p class="text-muted">Comece enviando um CSV de leads para treinar seu primeiro modelo</p>
+            {% endif %}
         </div>
+
+        {# Onboarding checklist: shown until the first full cycle (upload → treino →
+           scoring) is complete; after that it disappears for good. #}
+        {% if total == 0 %}
+        <div class="mb-8 rounded-xl border border-line bg-surface p-6">
+            <h3 class="mb-4 text-sm font-semibold uppercase tracking-wide text-muted">Primeiros passos</h3>
+            <ol class="grid grid-cols-1 gap-3 md:grid-cols-3">
+                <!-- Passo 1: enviar CSV -->
+                <li class="flex items-start gap-3 rounded-lg border {% if has_dataset %}border-success/30 bg-success/5{% else %}border-line bg-surface-2{% endif %} px-4 py-3">
+                    {% if has_dataset %}
+                    <span class="mt-0.5 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-success/20 text-xs font-bold text-success">✓</span>
+                    {% else %}
+                    <span class="mt-0.5 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-hot/20 font-mono text-xs font-bold text-hot">1</span>
+                    {% endif %}
+                    <div>
+                        <p class="text-sm font-semibold text-text">Enviar um CSV de leads</p>
+                        <p class="mt-0.5 text-xs text-muted">
+                            {% if has_dataset %}Feito!{% else %}Com uma coluna dizendo quem converteu — <a href="/datasets/upload" class="text-hot hover:underline">enviar agora</a>.{% endif %}
+                        </p>
+                    </div>
+                </li>
+                <!-- Passo 2: treinar -->
+                <li class="flex items-start gap-3 rounded-lg border {% if active_model %}border-success/30 bg-success/5{% else %}border-line bg-surface-2{% endif %} px-4 py-3">
+                    {% if active_model %}
+                    <span class="mt-0.5 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-success/20 text-xs font-bold text-success">✓</span>
+                    {% else %}
+                    <span class="mt-0.5 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full {% if has_dataset %}bg-hot/20 text-hot{% else %}bg-surface text-muted{% endif %} font-mono text-xs font-bold">2</span>
+                    {% endif %}
+                    <div>
+                        <p class="text-sm font-semibold text-text">Treinar o modelo</p>
+                        <p class="mt-0.5 text-xs text-muted">
+                            {% if active_model %}Feito!{% elif treinando %}Treinando agora…{% else %}Acontece sozinho depois do mapeamento das colunas.{% endif %}
+                        </p>
+                    </div>
+                </li>
+                <!-- Passo 3: pontuar -->
+                <li class="flex items-start gap-3 rounded-lg border border-line bg-surface-2 px-4 py-3">
+                    <span class="mt-0.5 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full {% if active_model %}bg-hot/20 text-hot{% else %}bg-surface text-muted{% endif %} font-mono text-xs font-bold">3</span>
+                    <div>
+                        <p class="text-sm font-semibold text-text">Pontuar os leads</p>
+                        <p class="mt-0.5 text-xs text-muted">
+                            {% if active_model %}Clique em <span class="text-text">Pontuar leads</span> logo abaixo.{% else %}Veja o ranking do mais quente ao mais frio.{% endif %}
+                        </p>
+                    </div>
+                </li>
+            </ol>
+            {% if not has_dataset %}
+            <div class="mt-4 text-sm text-muted">
+                Sem um CSV à mão?
+                <form action="/datasets/demo" method="post" class="inline">
+                    <button type="submit" class="font-semibold text-gold hover:underline">Teste com dados de exemplo</button>
+                </form>
+                — treinamos um modelo com 60 leads fictícios e você explora tudo em segundos.
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
 
         <!-- Quick actions -->
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
@@ -106,6 +170,14 @@
                 <p class="text-sm text-muted">Pontue seus leads com o modelo ativo e veja do mais quente ao mais frio.</p>
             </div>
             <div class="flex items-center gap-3">
+                <a href="/scoring/simulador"
+                   class="inline-flex items-center gap-2 rounded-lg border border-line px-5 py-2.5 font-semibold text-text transition hover:border-gold hover:text-gold">
+                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                              d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                    </svg>
+                    Simulador "E se?"
+                </a>
                 <a href="/scoring/novos"
                    class="inline-flex items-center gap-2 rounded-lg border border-line px-5 py-2.5 font-semibold text-text transition hover:border-cold hover:text-cold">
                     <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -149,10 +221,18 @@
                 </svg>
             </div>
             <h3 class="text-lg font-semibold mb-2">Nenhum dataset ainda</h3>
-            <p class="text-muted mb-6">Comece enviando um CSV com seus leads para treinar um modelo de scoring</p>
-            <a href="/datasets/upload" class="inline-block bg-hot hover:bg-hot/90 text-white font-semibold px-6 py-2.5 rounded-lg transition">
-                Enviar CSV
-            </a>
+            <p class="text-muted mb-6">Comece enviando um CSV com seus leads — ou veja o produto funcionando com dados de exemplo</p>
+            <div class="flex items-center justify-center gap-3">
+                <a href="/datasets/upload" class="inline-block bg-hot hover:bg-hot/90 text-white font-semibold px-6 py-2.5 rounded-lg transition">
+                    Enviar CSV
+                </a>
+                <form action="/datasets/demo" method="post">
+                    <button type="submit"
+                            class="rounded-lg border border-gold/50 px-6 py-2.5 font-semibold text-gold transition hover:bg-gold hover:text-ink">
+                        Testar com dados de exemplo
+                    </button>
+                </form>
+            </div>
         </div>
         {% endif %}
 

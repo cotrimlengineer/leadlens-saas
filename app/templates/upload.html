@@ -34,6 +34,19 @@
         <div id="flow">
             {% include "partials/_upload_form.html" %}
         </div>
+
+        <!-- Onboarding shortcut: try the product without having a CSV ready. -->
+        <div class="mt-6 flex items-center justify-between rounded-xl border border-dashed border-line bg-surface px-6 py-4">
+            <p class="text-sm text-muted">
+                Sem um CSV à mão? Treine um modelo com <span class="text-text">60 leads fictícios</span> e explore tudo.
+            </p>
+            <form action="/datasets/demo" method="post">
+                <button type="submit"
+                        class="flex-shrink-0 rounded-lg border border-gold/50 px-5 py-2 text-sm font-semibold text-gold transition hover:bg-gold hover:text-ink">
+                    Testar com dados de exemplo
+                </button>
+            </form>
+        </div>
     </div>
 </div>
 {% endblock %}

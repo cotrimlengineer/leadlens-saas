@@ -23,8 +23,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import get_current_tenant, get_db
 from app.labels import resolve_label
+from app.plans import limits_for
 from app.models import Dataset, MLModel, Score, Tenant
 from app.routers.datasets import MAX_FILE_BYTES, _read_csv
+from engine.llm import portfolio_summary, smart_recommendation
 from engine.pipeline import split_features
 from engine.recommendations import recommend_action
 from engine.scorer import score_leads
@@ -35,6 +37,7 @@ from engine.storage import (
     new_leads_csv_path,
     save_new_leads_csv,
 )
+from engine.whatif import build_feature_specs, parse_scenario, simulate
 
 APP_DIR = Path(__file__).resolve().parent.parent
 templates = Jinja2Templates(directory=APP_DIR / "templates")
@@ -211,7 +214,7 @@ def _results_to_csv(results: list[dict], column_labels: dict) -> str:
         row = {k: _excel_safe(v) for k, v in r["lead_data"].items()}
         row["score_%"] = round(r["score"] * 100, 1)
         row["classificacao"] = LABEL_PT.get(r["label"], r["label"])
-        row["principais_fatores"] = reasons(r["top_drivers"])
+        row["principais_fatores"] = _excel_safe(reasons(r["top_drivers"]))
         writer.writerow(row)
     return chr(0xFEFF) + buffer.getvalue()
 
@@ -296,6 +299,18 @@ async def run_scoring(
     _attach_recommendations(results)
 
     global_drivers = _compute_global_drivers(results)
+    counts = {label: sum(1 for r in results if r["label"] == label) for label in ("hot", "warm", "cold")}
+
+    # "Leitura da IA": UMA chamada ao Gemini por scoring, só com agregados (sem
+    # PII). Persistida em metrics — recarregar a página não chama o LLM de novo.
+    # Sem chave ou com falha vem None e o painel simplesmente não aparece.
+    ai_summary = await run_in_threadpool(
+        portfolio_summary,
+        counts,
+        global_drivers,
+        (model.metrics or {}).get("roc_auc"),
+        len(results),
+    )
 
     # Replace any previous scoring for this model (idempotent) and stash the global
     # drivers on the model so the dashboard can chart them without recomputing.
@@ -313,10 +328,12 @@ async def run_scoring(
                 top_drivers={"drivers": r["top_drivers"]},
             )
         )
-    model.metrics = {**(model.metrics or {}), "global_drivers": global_drivers}
+    model.metrics = {
+        **(model.metrics or {}),
+        "global_drivers": global_drivers,
+        "ai_summary": ai_summary,
+    }
     await db.commit()
-
-    counts = {label: sum(1 for r in results if r["label"] == label) for label in ("hot", "warm", "cold")}
     return templates.TemplateResponse(
         request,
         "partials/_scores_table.html",
@@ -525,6 +542,19 @@ async def score_new_leads(
             status_code=400,
         )
 
+    # Mesmo limite de linhas por plano do upload de treino — pontuar também
+    # custa (predict + SHAP em cada linha).
+    max_rows = limits_for(getattr(tenant, "plan", None))["max_rows"]
+    if len(df) > max_rows:
+        return _new_leads_response(
+            request,
+            error=(
+                f"Seu plano permite até {max_rows} leads por arquivo e este tem {len(df)}. "
+                "Divida o CSV em partes menores e envie de novo."
+            ),
+            status_code=400,
+        )
+
     numeric, categorical = split_features(dataset.column_mapping, dataset.target_column)
     feature_columns = numeric + categorical
     missing = _missing_feature_columns(feature_columns, df.columns)
@@ -586,3 +616,83 @@ async def export_new_leads(
     results = await run_in_threadpool(score_leads, pipeline, df, feature_columns)
     content = _results_to_csv(results, dataset.column_labels or {})
     return _csv_response(content, "leads_novos_pontuados.csv")
+
+
+# --- Simulador "E se?" ---------------------------------------------------------
+#
+# Depois do treino, o cliente monta um cenário de lead no navegador (um valor
+# por característica) e vê na hora o score, a classificação, os fatores SHAP e
+# a comparação com o "lead típico" da base. Nada é persistido: é uma pergunta
+# ao modelo ("e se o lead pedir orçamento? e se eu não souber o faturamento?"),
+# não um lead real.
+
+
+@router.get("/simulador")
+async def whatif_page(
+    request: Request,
+    tenant: Tenant = Depends(get_current_tenant),
+    db: AsyncSession = Depends(get_db),
+):
+    """Página do simulador: formulário com as características do modelo ativo."""
+    try:
+        model, dataset, pipeline, df = await _load_scoring_inputs(db, tenant)
+    except ScoringUnavailable as exc:
+        return templates.TemplateResponse(
+            request, "simulador.html", {"specs": None, "unavailable": str(exc)}
+        )
+
+    numeric, categorical = split_features(dataset.column_mapping, dataset.target_column)
+    specs = await run_in_threadpool(build_feature_specs, df, numeric, categorical)
+    column_labels = dataset.column_labels or {}
+    for spec in specs:
+        spec["label"] = resolve_label(column_labels, spec["name"])
+
+    return templates.TemplateResponse(
+        request, "simulador.html", {"specs": specs, "unavailable": None}
+    )
+
+
+@router.post("/simulador")
+async def whatif_run(
+    request: Request,
+    tenant: Tenant = Depends(get_current_tenant),
+    db: AsyncSession = Depends(get_db),
+):
+    """Pontua o cenário montado no formulário e devolve o resultado (HTMX)."""
+    def _result_error(message: str):
+        return templates.TemplateResponse(
+            request, "partials/_whatif_result.html", {"error": message}, status_code=400
+        )
+
+    try:
+        model, dataset, pipeline, df = await _load_scoring_inputs(db, tenant)
+    except ScoringUnavailable as exc:
+        return _result_error(str(exc))
+
+    numeric, categorical = split_features(dataset.column_mapping, dataset.target_column)
+    column_labels = dataset.column_labels or {}
+
+    form = await request.form()
+    row, invalid = parse_scenario(form, df, numeric, categorical)
+    if invalid:
+        campos = ", ".join(resolve_label(column_labels, c) for c in invalid)
+        return _result_error(
+            f"Não entendi o valor de: {campos}. Use apenas números (ex.: 1500 ou 12,5) "
+            "ou deixe o campo vazio para simular sem essa informação."
+        )
+
+    result = await run_in_threadpool(simulate, pipeline, df, numeric, categorical, row)
+    for d in result["top_drivers"]:
+        d["label"] = resolve_label(column_labels, d["feature"])
+    # Um lead só na tela → dá para usar o Gemini (com cache e fallback pras
+    # regras). Threadpool porque a chamada HTTP é síncrona.
+    result["recommendation"] = await run_in_threadpool(
+        smart_recommendation,
+        score=result["score"],
+        label=result["label"],
+        top_drivers=result["top_drivers"],
+    )
+
+    return templates.TemplateResponse(
+        request, "partials/_whatif_result.html", {"r": result, "error": None}
+    )

@@ -18,14 +18,17 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Form, Request, UploadFi
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import delete
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import get_current_tenant, get_db
 from app.labels import prettify
+from app.plans import limits_for
 from app.models import Dataset, MLModel, Score, Tenant
 from engine.storage import (
     dataset_csv_path,
+    delete_dataset_csv,
+    delete_model_artifact,
     delete_tenant_files,
     load_dataset_csv,
     save_dataset_csv,
@@ -47,6 +50,39 @@ MAX_PREVIEW_ROWS = None  # we read the whole file to count rows; sampling comes 
 # Below this many data rows there's nothing for a model to learn — block early
 # with a clear message instead of training a useless model.
 MIN_DATA_ROWS = 10
+
+# --- Demo dataset (onboarding) -------------------------------------------------
+# The bundled sample CSV lets a brand-new user see the whole product (ranking,
+# SHAP, próxima ação, simulador) in ~30s without having a CSV of their own.
+# Mapping/labels are predefined — the demo skips the mapping screen on purpose.
+DEMO_SAMPLE_PATH = APP_DIR / "static" / "exemplo_leads.csv"
+DEMO_FILENAME = "exemplo_leads.csv (demonstração)"
+DEMO_TARGET = "fechou"
+DEMO_IDENTIFIER = "nome"
+DEMO_MAPPING = {
+    "nome": "ignore",
+    "email": "ignore",
+    "origem": "categorical",
+    "segmento": "categorical",
+    "funcionarios": "numeric",
+    "paginas_vistas": "numeric",
+    "baixou_material": "categorical",
+    "pediu_demo": "categorical",
+    "dias_ate_resposta": "numeric",
+    "fechou": "numeric",
+}
+DEMO_LABELS = {
+    "nome": "Nome",
+    "email": "E-mail",
+    "origem": "Origem do lead",
+    "segmento": "Segmento",
+    "funcionarios": "Funcionários",
+    "paginas_vistas": "Páginas vistas no site",
+    "baixou_material": "Baixou material",
+    "pediu_demo": "Pediu demonstração",
+    "dias_ate_resposta": "Dias até responder",
+    "fechou": "Fechou",
+}
 
 
 def _render_upload_error(request: Request, message: str, status_code: int = 400):
@@ -183,6 +219,16 @@ async def upload_csv(
             "exemplos que converteram e que não converteram.",
         )
 
+    # Limite por plano (regra 4 do CLAUDE.md): o tamanho em bytes já foi checado,
+    # mas linhas é o que custa treino/SHAP — e é o que o plano contrata.
+    max_rows = limits_for(getattr(tenant, "plan", None))["max_rows"]
+    if row_count > max_rows:
+        return _render_upload_error(
+            request,
+            f"Seu plano permite até {max_rows} leads por arquivo e este tem {row_count}. "
+            "Reduza as linhas (por exemplo, os leads mais recentes) e tente de novo.",
+        )
+
     # Persist the raw CSV now, keyed by a freshly-minted dataset_id. The actual
     # Dataset row is only created later (in /mapping), but we mint the id here so
     # the file is named by it and the two stay linked. If the user abandons the
@@ -302,6 +348,22 @@ async def save_mapping(
     if identifier_column and identifier_column not in mapping:
         identifier_column = ""
 
+    # Limite de datasets por plano — checado aqui (onde a linha nasce), não no
+    # upload, para o usuário não perder o arquivo depois de já ter mapeado tudo
+    # em um flow paralelo. Race de dois envios simultâneos é aceitável: o limite
+    # é de produto, não de segurança.
+    max_datasets = limits_for(getattr(tenant, "plan", None))["max_datasets"]
+    n_datasets = (
+        await db.execute(
+            select(func.count()).select_from(Dataset).where(Dataset.tenant_id == tenant.id)
+        )
+    ).scalar_one()
+    if n_datasets >= max_datasets:
+        return _error(
+            f"Seu plano permite até {max_datasets} datasets e você já tem {n_datasets}. "
+            'Exclua um em "Meus dados" e tente de novo.'
+        )
+
     # --- Early guardrail: the chosen target must actually have two outcomes.
     # A value/count column (e.g. ticket, horas) or a name column collapses to a
     # single class and would fail deep in the background trainer with a cryptic
@@ -349,6 +411,194 @@ async def save_mapping(
     # Post/Redirect/Get: a refresh after saving won't re-submit the form.
     # Pass the dataset id so the dashboard can poll THIS training's progress.
     return RedirectResponse(url=f"/dashboard?treinando={dataset.id}", status_code=303)
+
+
+@router.post("/demo")
+async def create_demo_dataset(
+    background_tasks: BackgroundTasks,
+    tenant: Tenant = Depends(get_current_tenant),
+    db: AsyncSession = Depends(get_db),
+):
+    """Onboarding em 1 clique: treina um modelo com o CSV de exemplo embutido.
+
+    Copia o sample para a pasta do tenant (mesmo caminho de um upload normal),
+    salva o Dataset com mapeamento/labels pré-definidos e dispara o MESMO treino
+    em background do fluxo real — a partir daqui nada é 'especial': dashboard,
+    scoring, simulador e exclusão tratam o demo como um dataset qualquer.
+    """
+    if not DEMO_SAMPLE_PATH.exists():
+        # Sample ausente do deploy: melhor voltar ao dashboard do que dar 500.
+        return RedirectResponse(url="/dashboard", status_code=303)
+
+    # Mesmo limite de datasets do fluxo normal — o demo também cria um.
+    max_datasets = limits_for(getattr(tenant, "plan", None))["max_datasets"]
+    n_datasets = (
+        await db.execute(
+            select(func.count()).select_from(Dataset).where(Dataset.tenant_id == tenant.id)
+        )
+    ).scalar_one()
+    if n_datasets >= max_datasets:
+        return RedirectResponse(url="/datasets?erro=limite-datasets", status_code=303)
+
+    content = await run_in_threadpool(DEMO_SAMPLE_PATH.read_bytes)
+    dataset_id = uuid.uuid4()
+    await run_in_threadpool(save_dataset_csv, tenant.id, dataset_id, content)
+    df = await run_in_threadpool(_read_csv, content)
+
+    dataset = Dataset(
+        id=dataset_id,
+        tenant_id=tenant.id,
+        filename=DEMO_FILENAME,
+        column_mapping=DEMO_MAPPING,
+        column_labels=DEMO_LABELS,
+        identifier_column=DEMO_IDENTIFIER,
+        target_column=DEMO_TARGET,
+        row_count=int(len(df)),
+        file_path=to_relpath(dataset_csv_path(tenant.id, dataset_id)),
+    )
+    db.add(dataset)
+    # Commit before the background trainer (own session) reads the row.
+    await db.commit()
+
+    background_tasks.add_task(run_training, dataset.id)
+    return RedirectResponse(url=f"/dashboard?treinando={dataset.id}", status_code=303)
+
+
+@router.get("")
+async def list_datasets(
+    request: Request,
+    tenant: Tenant = Depends(get_current_tenant),
+    db: AsyncSession = Depends(get_db),
+):
+    """"Meus dados": todos os datasets do tenant + o último modelo de cada um.
+
+    Daqui o cliente retreina (novo CSV não é preciso — usa o arquivo salvo) ou
+    exclui um dataset inteiro (linhas + arquivos), sem precisar apagar tudo.
+    """
+    datasets = (
+        await db.execute(
+            select(Dataset)
+            .where(Dataset.tenant_id == tenant.id)
+            .order_by(Dataset.uploaded_at.desc())
+        )
+    ).scalars().all()
+
+    models = (
+        await db.execute(
+            select(MLModel)
+            .where(MLModel.tenant_id == tenant.id)
+            .order_by(MLModel.trained_at.desc())
+        )
+    ).scalars().all()
+    # Most recent model per dataset (list is already newest-first).
+    latest: dict = {}
+    for m in models:
+        latest.setdefault(m.dataset_id, m)
+
+    items = [
+        {
+            "dataset": d,
+            "model": latest.get(d.id),
+            "csv_disponivel": dataset_csv_path(tenant.id, d.id).exists(),
+        }
+        for d in datasets
+    ]
+    return templates.TemplateResponse(
+        request,
+        "datasets.html",
+        {
+            "items": items,
+            "erro": request.query_params.get("erro"),
+            "apagado": request.query_params.get("apagado"),
+        },
+    )
+
+
+@router.post("/{dataset_id}/retreinar")
+async def retrain_dataset(
+    dataset_id: str,
+    background_tasks: BackgroundTasks,
+    tenant: Tenant = Depends(get_current_tenant),
+    db: AsyncSession = Depends(get_db),
+):
+    """Dispara um novo treino para um dataset já enviado (mesmo CSV salvo)."""
+    try:
+        did = uuid.UUID(dataset_id)
+    except (TypeError, ValueError):
+        return RedirectResponse(url="/datasets", status_code=303)
+
+    dataset = (
+        await db.execute(
+            select(Dataset).where(Dataset.id == did, Dataset.tenant_id == tenant.id)
+        )
+    ).scalar_one_or_none()
+    if dataset is None:
+        return RedirectResponse(url="/datasets", status_code=303)
+
+    # Ephemeral disk: the row can outlive its file. Fail here with a friendly
+    # message instead of letting the background trainer fail silently.
+    if not dataset_csv_path(tenant.id, did).exists():
+        return RedirectResponse(url="/datasets?erro=sem-arquivo", status_code=303)
+
+    background_tasks.add_task(run_training, dataset.id)
+    return RedirectResponse(url=f"/dashboard?treinando={dataset.id}", status_code=303)
+
+
+@router.post("/{dataset_id}/excluir")
+async def delete_dataset(
+    dataset_id: str,
+    tenant: Tenant = Depends(get_current_tenant),
+    db: AsyncSession = Depends(get_db),
+):
+    """Exclui UM dataset: scores e modelos dele, a linha e os arquivos em disco.
+
+    Tudo escopado por tenant_id (isolation é sagrado). Se o modelo ativo morava
+    aqui, o tenant simplesmente volta ao estado 'sem modelo' — o dashboard já
+    trata isso.
+    """
+    try:
+        did = uuid.UUID(dataset_id)
+    except (TypeError, ValueError):
+        return RedirectResponse(url="/datasets", status_code=303)
+
+    dataset = (
+        await db.execute(
+            select(Dataset).where(Dataset.id == did, Dataset.tenant_id == tenant.id)
+        )
+    ).scalar_one_or_none()
+    if dataset is None:
+        return RedirectResponse(url="/datasets", status_code=303)
+
+    # Collect model ids BEFORE deleting rows — the .joblib files are named by them.
+    model_ids = (
+        await db.execute(
+            select(MLModel.id).where(
+                MLModel.tenant_id == tenant.id, MLModel.dataset_id == did
+            )
+        )
+    ).scalars().all()
+
+    # Children before parents (scores → models → dataset), all tenant-scoped.
+    if model_ids:
+        await db.execute(
+            delete(Score).where(
+                Score.tenant_id == tenant.id, Score.model_id.in_(model_ids)
+            )
+        )
+    await db.execute(
+        delete(MLModel).where(MLModel.tenant_id == tenant.id, MLModel.dataset_id == did)
+    )
+    await db.execute(
+        delete(Dataset).where(Dataset.tenant_id == tenant.id, Dataset.id == did)
+    )
+    await db.commit()
+
+    # DB is clean; now the files (filesystem ops, after the commit).
+    delete_dataset_csv(tenant.id, did)
+    for mid in model_ids:
+        delete_model_artifact(tenant.id, mid)
+
+    return RedirectResponse(url="/datasets?apagado=1", status_code=303)
 
 
 @router.post("/apagar-tudo")

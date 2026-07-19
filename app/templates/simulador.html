@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+
+{% block title %}Leadlens — Simulador E se?{% endblock %}
+
+{% block content %}
+<div class="min-h-screen bg-ink">
+    <!-- Navigation bar -->
+    <nav class="border-b border-line bg-surface">
+        <div class="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
+            <a href="/dashboard" class="flex items-center gap-2.5">
+                <div class="w-6 h-6 rounded-md bg-gradient-to-br from-hot to-gold relative">
+                    <div class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-ink"></div>
+                </div>
+                <span class="font-display font-extrabold text-lg">Leadlens</span>
+            </a>
+            <form action="/auth/logout" method="post">
+                <button type="submit" class="text-sm text-muted hover:text-text transition">Sair</button>
+            </form>
+        </div>
+    </nav>
+
+    <!-- Main content -->
+    <div class="max-w-5xl mx-auto px-6 py-12">
+        <div class="mb-8">
+            <a href="/dashboard" class="mb-4 inline-flex items-center gap-1.5 text-sm text-muted transition hover:text-text">
+                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
+                </svg>
+                Voltar ao dashboard
+            </a>
+            <h1 class="text-3xl font-bold mb-2">Simulador "E se?"</h1>
+            <p class="text-muted max-w-2xl">
+                Monte um cenário de lead e pergunte ao seu modelo:
+                <span class="text-text">"e se o lead fizer isso? e se eu não tiver aquela informação?"</span>
+                Mude um valor, simule de novo e compare — deixe um campo vazio para simular a
+                <span class="text-text">falta</span> daquela informação.
+            </p>
+        </div>
+
+        {% if specs is none %}
+        <!-- No usable model/data yet → explain and point back to the flow. -->
+        <div class="rounded-2xl border border-line bg-surface p-12 text-center">
+            <div class="w-16 h-16 rounded-full bg-surface-2 flex items-center justify-center mx-auto mb-4">
+                <svg class="w-8 h-8 text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                </svg>
+            </div>
+            <h3 class="text-lg font-semibold mb-2">O simulador precisa de um modelo treinado</h3>
+            <p class="text-muted mb-6 max-w-md mx-auto">{{ unavailable }}</p>
+            <a href="/datasets/upload" class="inline-block bg-hot hover:bg-hot/90 text-white font-semibold px-6 py-2.5 rounded-lg transition">
+                Enviar CSV e treinar
+            </a>
+        </div>
+
+        {% else %}
+        <div class="grid grid-cols-1 gap-6 lg:grid-cols-5">
+            <!-- Scenario form -->
+            <div class="lg:col-span-3">
+                <form hx-post="/scoring/simulador" hx-target="#whatif-result" hx-swap="innerHTML"
+                      hx-indicator="#whatif-spinner"
+                      class="rounded-2xl border border-line bg-surface p-6">
+                    <h3 class="mb-1 font-semibold">Cenário do lead</h3>
+                    <p class="mb-5 text-sm text-muted">
+                        Os valores começam no "lead típico" da sua base (mediana e valor mais comum).
+                    </p>
+
+                    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        {% for s in specs %}
+                        <div>
+                            <label class="mb-1.5 block text-sm font-medium text-text" for="whatif-{{ loop.index }}">
+                                {{ s.label }}
+                            </label>
+                            {% if s.kind == "numeric" %}
+                            <input type="text" inputmode="decimal" id="whatif-{{ loop.index }}" name="{{ s.name }}"
+                                   value="{{ s.default if s.default is not none else '' }}"
+                                   class="w-full rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm text-text placeholder-muted focus:border-gold focus:outline-none">
+                            {% if s.minimum is not none %}
+                            <p class="mt-1 text-xs text-muted">no seu histórico: {{ s.minimum }} a {{ s.maximum }}</p>
+                            {% endif %}
+                            {% else %}
+                            <select id="whatif-{{ loop.index }}" name="{{ s.name }}"
+                                    class="w-full rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm text-text focus:border-gold focus:outline-none">
+                                <option value="">— não informado —</option>
+                                {% for opt in s.options %}
+                                <option value="{{ opt }}" {% if opt == s.default %}selected{% endif %}>{{ opt }}</option>
+                                {% endfor %}
+                            </select>
+                            {% endif %}
+                        </div>
+                        {% endfor %}
+                    </div>
+
+                    <button type="submit"
+                            class="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-hot px-5 py-2.5 font-semibold text-white transition hover:bg-hot/90">
+                        <svg id="whatif-spinner" class="htmx-indicator h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.37 0 0 5.37 0 12h4z"></path>
+                        </svg>
+                        Simular cenário
+                    </button>
+                </form>
+            </div>
+
+            <!-- Result -->
+            <div class="lg:col-span-2">
+                <div id="whatif-result" class="lg:sticky lg:top-6">
+                    <div class="rounded-2xl border border-dashed border-line bg-surface p-8 text-center text-sm text-muted">
+                        O resultado da simulação aparece aqui: score, classificação,
+                        fatores e a próxima ação recomendada.
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
