@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      # Valores fake só para o app importar em CI — os testes falseiam o banco
+      # e o Supabase via dependency_overrides e nunca tocam serviços reais.
+      SUPABASE_URL: https://exemplo.supabase.co
+      SUPABASE_ANON_KEY: chave-fake-de-ci
+      SUPABASE_SERVICE_KEY: chave-fake-de-ci
+      DATABASE_URL: postgresql+asyncpg://user:pass@localhost:5432/test
+      SECRET_KEY: segredo-de-ci-nao-usar-em-producao
+      ENVIRONMENT: development
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Instalar dependências
+        run: pip install -e ".[dev]"
+
+      - name: Lint (ruff)
+        run: ruff check app engine tests
+
+      - name: Testes (pytest)
+        run: pytest -q
