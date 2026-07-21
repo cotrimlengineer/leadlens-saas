@@ -28,6 +28,7 @@ from sklearn.metrics import average_precision_score, roc_auc_score
 from sklearn.model_selection import train_test_split
 from sklearn.utils.class_weight import compute_sample_weight
 
+from engine import object_store
 from engine.pipeline import RANDOM_STATE, build_pipeline, split_features
 from engine.storage import (
     dataset_csv_path,
@@ -170,9 +171,14 @@ def train_pipeline(
 
 
 def _dump_artifact(pipeline: object, path: Path) -> None:
-    """Persist the fitted pipeline to disk (runs in a threadpool)."""
+    """Persist the fitted pipeline to disk and mirror it to durable storage.
+
+    Runs in a threadpool. The Storage upload keeps the model alive across an
+    ephemeral-disk wipe; scoring re-downloads it on a fresh container.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(pipeline, path)
+    object_store.upload(to_relpath(path), path.read_bytes())
 
 
 async def run_training(dataset_id: uuid.UUID) -> None:

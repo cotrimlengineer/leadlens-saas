@@ -6,7 +6,9 @@
 # antes do primeiro acesso.
 #
 # Atenção (free tier): o disco é efêmero — uploads e artefatos .joblib em
-# artifacts/ somem a cada deploy/restart; o tenant precisa retreinar.
+# artifacts/ somem a cada deploy/restart. Por isso SUPABASE_STORAGE_BUCKET está
+# ligado: os arquivos são espelhados no Supabase Storage (durável) e baixados de
+# volta quando o container reinicia. O disco local vira só cache.
 services:
   - type: web
     name: leadlens
@@ -20,6 +22,8 @@ services:
         value: 3.14.6
       - key: ENVIRONMENT
         value: production
+      - key: SUPABASE_STORAGE_BUCKET
+        value: leadlens
       - key: SECRET_KEY
         generateValue: true
       - key: SUPABASE_URL

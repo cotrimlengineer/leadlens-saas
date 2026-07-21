@@ -26,6 +26,7 @@ from app.labels import prettify
 from app.models import Dataset, MLModel, Score, Tenant
 from app.plans import limits_for
 from engine.storage import (
+    dataset_csv_available,
     dataset_csv_path,
     delete_dataset_csv,
     delete_model_artifact,
@@ -499,7 +500,7 @@ async def list_datasets(
         {
             "dataset": d,
             "model": latest.get(d.id),
-            "csv_disponivel": dataset_csv_path(tenant.id, d.id).exists(),
+            "csv_disponivel": dataset_csv_available(tenant.id, d.id),
         }
         for d in datasets
     ]
@@ -536,9 +537,9 @@ async def retrain_dataset(
     if dataset is None:
         return RedirectResponse(url="/datasets", status_code=303)
 
-    # Ephemeral disk: the row can outlive its file. Fail here with a friendly
-    # message instead of letting the background trainer fail silently.
-    if not dataset_csv_path(tenant.id, did).exists():
+    # Ephemeral disk: the row can outlive its local file, but durable storage may
+    # still have it. Fail here (friendly) only when it's gone everywhere.
+    if not dataset_csv_available(tenant.id, did):
         return RedirectResponse(url="/datasets?erro=sem-arquivo", status_code=303)
 
     background_tasks.add_task(run_training, dataset.id)

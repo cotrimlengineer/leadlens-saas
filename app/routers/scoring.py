@@ -33,6 +33,7 @@ from engine.scorer import score_leads
 from engine.storage import (
     PROJECT_ROOT,
     dataset_csv_path,
+    ensure_local_file,
     load_dataset_csv,
     new_leads_csv_path,
     save_new_leads_csv,
@@ -147,7 +148,9 @@ async def _load_active_pipeline(db: AsyncSession, tenant: Tenant):
         raise ScoringUnavailable("Não encontrei o dataset deste modelo. Reenvie o CSV e treine de novo.")
 
     artifact = PROJECT_ROOT / model.artifact_path
-    if not artifact.exists():
+    # On a fresh container the local cache is empty — pull the artifact back from
+    # durable storage before loading it.
+    if not await run_in_threadpool(ensure_local_file, artifact):
         raise ScoringUnavailable("O arquivo do modelo não está disponível. Treine o modelo novamente.")
     pipeline = await run_in_threadpool(joblib.load, artifact)
 
