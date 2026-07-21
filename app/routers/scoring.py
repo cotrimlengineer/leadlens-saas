@@ -227,6 +227,51 @@ def _csv_response(content: str, filename: str) -> Response:
     )
 
 
+_XLSX_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def _results_to_xlsx(results: list[dict], column_labels: dict) -> bytes:
+    """Render scored results as a native .xlsx workbook.
+
+    Same columns/order as the CSV export, but a real Excel file so the Brazilian
+    Excel opens it already split into columns — sem adivinhação de separador ou
+    encoding, que é o atrito comum ao abrir CSV lá.
+    """
+    from openpyxl import Workbook
+
+    def reasons(drivers: list[dict]) -> str:
+        return "; ".join(
+            f"{resolve_label(column_labels, d['feature'])} ({d['direction']})" for d in drivers
+        )
+
+    base_cols = list(results[0]["lead_data"].keys()) if results else []
+    fieldnames = base_cols + ["score_%", "classificacao", "principais_fatores"]
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Leads pontuados"
+    # Header names come from the customer's CSV too — escape them like the CSV path.
+    ws.append([_excel_safe(c) for c in fieldnames])
+    for r in results:
+        lead = {k: _excel_safe(v) for k, v in r["lead_data"].items()}
+        row = [lead.get(c, "") for c in base_cols]
+        row.append(round(r["score"] * 100, 1))
+        row.append(LABEL_PT.get(r["label"], r["label"]))
+        row.append(_excel_safe(reasons(r["top_drivers"])))
+        ws.append(row)
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    return buffer.getvalue()
+
+
+def _xlsx_response(content: bytes, filename: str) -> Response:
+    return Response(
+        content=content,
+        media_type=_XLSX_MEDIA,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 def _missing_columns_message(missing: list[str]) -> str:
     """Friendly pt-BR error when an uploaded new-leads CSV lacks model columns."""
     faltou = ", ".join(missing)
@@ -435,10 +480,11 @@ async def training_status(
 
 @router.get("/export")
 async def export_scores(
+    formato: str = "csv",
     tenant: Tenant = Depends(get_current_tenant),
     db: AsyncSession = Depends(get_db),
 ):
-    """Download the ranked leads as a CSV: original columns + score + class + reasons.
+    """Download the ranked leads as CSV or Excel: original columns + score + class + reasons.
 
     Built fresh from the source CSV the customer uploaded (which they own) plus the
     active model, so the export is complete and actionable — even though we only
@@ -447,14 +493,17 @@ async def export_scores(
     try:
         model, dataset, pipeline, df = await _load_scoring_inputs(db, tenant)
     except ScoringUnavailable:
-        # The "Baixar CSV" button only shows when scoring is available; if state
+        # The download buttons only show when scoring is available; if state
         # changed meanwhile, just send them back to the dashboard.
         return RedirectResponse(url="/dashboard", status_code=303)
 
     numeric, categorical = split_features(dataset.column_mapping, dataset.target_column)
     results = await run_in_threadpool(score_leads, pipeline, df, numeric + categorical)
-    content = _results_to_csv(results, dataset.column_labels or {})
-    return _csv_response(content, "leads_pontuados.csv")
+    labels = dataset.column_labels or {}
+    if formato == "xlsx":
+        content = await run_in_threadpool(_results_to_xlsx, results, labels)
+        return _xlsx_response(content, "leads_pontuados.xlsx")
+    return _csv_response(_results_to_csv(results, labels), "leads_pontuados.csv")
 
 
 # --- Scoring a fresh batch of NEW leads (no conversion column) ----------------
@@ -584,10 +633,11 @@ async def score_new_leads(
 @router.get("/novos/export")
 async def export_new_leads(
     batch_id: str,
+    formato: str = "csv",
     tenant: Tenant = Depends(get_current_tenant),
     db: AsyncSession = Depends(get_db),
 ):
-    """Download the scored new-leads batch as a CSV (original columns + score/class/reasons).
+    """Download the scored new-leads batch as CSV or Excel (original columns + score/class/reasons).
 
     Re-scores from the saved batch CSV — the batch is namespaced by the logged-in
     tenant on disk, so a stray batch_id can never reach another tenant's file.
@@ -614,8 +664,11 @@ async def export_new_leads(
         return RedirectResponse(url="/scoring/novos", status_code=303)
 
     results = await run_in_threadpool(score_leads, pipeline, df, feature_columns)
-    content = _results_to_csv(results, dataset.column_labels or {})
-    return _csv_response(content, "leads_novos_pontuados.csv")
+    labels = dataset.column_labels or {}
+    if formato == "xlsx":
+        content = await run_in_threadpool(_results_to_xlsx, results, labels)
+        return _xlsx_response(content, "leads_novos_pontuados.xlsx")
+    return _csv_response(_results_to_csv(results, labels), "leads_novos_pontuados.csv")
 
 
 # --- Simulador "E se?" ---------------------------------------------------------

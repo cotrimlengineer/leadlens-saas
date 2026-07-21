@@ -104,8 +104,10 @@ def test_scores_new_leads_and_offers_download(client):
     r = _post(client, _new_leads_bytes())
     assert r.status_code == 200
     assert "leads pontuados" in r.text
-    assert "Baixar CSV com previsões" in r.text
+    assert "Baixar CSV" in r.text
+    assert "Baixar Excel" in r.text
     assert "/scoring/novos/export?batch_id=" in r.text
+    assert "formato=xlsx" in r.text
     assert "Traceback" not in r.text
 
 
@@ -155,6 +157,16 @@ def test_export_returns_csv_for_saved_batch(client):
     assert "score_%" in text
     assert "classificacao" in text
     assert "principais_fatores" in text
+
+
+def test_export_returns_xlsx_when_requested(client):
+    batch_id = uuid.uuid4()
+    save_new_leads_csv(client.tenant.id, batch_id, _new_leads_bytes())
+    r = client.get(f"/scoring/novos/export?batch_id={batch_id}&formato=xlsx")
+    assert r.status_code == 200
+    assert "spreadsheetml" in r.headers["content-type"]
+    assert r.content[:2] == b"PK"  # assinatura de arquivo .xlsx (zip)
+    assert ".xlsx" in r.headers["content-disposition"]
 
 
 def test_export_unknown_batch_redirects(client):
