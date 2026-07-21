@@ -82,7 +82,12 @@
             Baixar CSV
         </a>
         {% if metrics and metrics.roc_auc is not none %}
-        <span class="font-mono text-sm text-muted">qualidade (ROC-AUC): {{ "%.2f"|format(metrics.roc_auc) }}</span>
+        {% set _q = metrics.roc_auc %}
+        <span class="text-sm text-muted"
+              title="Confiança no treino (ROC-AUC): {{ '%.2f'|format(_q) }}. Mede o quanto o modelo separa quem converte de quem não — 0,5 é chute, 1,0 é perfeito.">
+            Qualidade do modelo:
+            <span class="font-semibold text-text">{% if _q >= 0.8 %}Ótima{% elif _q >= 0.7 %}Boa{% elif _q >= 0.6 %}Razoável{% else %}Baixa{% endif %}</span>
+        </span>
         {% endif %}
     </div>
 </div>

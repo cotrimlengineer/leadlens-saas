@@ -97,7 +97,8 @@
                             conversão: <span class="text-text">{{ item.dataset.target_column }}</span>
                             · enviado em {{ item.dataset.uploaded_at.strftime("%d/%m/%Y") if item.dataset.uploaded_at else "—" }}
                             {% if item.model and item.model.metrics and item.model.metrics.roc_auc is not none %}
-                            · qualidade (ROC-AUC): <span class="font-mono text-text">{{ "%.2f"|format(item.model.metrics.roc_auc) }}</span>
+                            {% set _q = item.model.metrics.roc_auc %}
+                            · qualidade do modelo: <span class="text-text" title="Confiança no treino (ROC-AUC): {{ '%.2f'|format(_q) }}. 0,5 é chute, 1,0 é perfeito.">{% if _q >= 0.8 %}Ótima{% elif _q >= 0.7 %}Boa{% elif _q >= 0.6 %}Razoável{% else %}Baixa{% endif %}</span>
                             {% endif %}
                         </p>
                         {% if not item.csv_disponivel %}

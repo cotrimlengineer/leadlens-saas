@@ -158,14 +158,14 @@
 
         {% if active_model %}
         <!-- Scoring panel: there's a trained model, so we can rank leads. -->
-        <div class="mb-6 flex items-center justify-between rounded-xl border border-line bg-surface px-6 py-5">
+        <div class="mb-6 flex flex-col gap-4 rounded-xl border border-line bg-surface px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
                 <h3 class="font-semibold">Leads ranqueados</h3>
                 <p class="text-sm text-muted">Pontue seus leads com o modelo ativo e veja do mais quente ao mais frio.</p>
             </div>
-            <div class="flex items-center gap-3">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
                 <a href="/scoring/simulador"
-                   class="inline-flex items-center gap-2 rounded-lg border border-line px-5 py-2.5 font-semibold text-text transition hover:border-gold hover:text-gold">
+                   class="inline-flex items-center justify-center gap-2 rounded-lg border border-line px-5 py-2.5 font-semibold text-text transition hover:border-gold hover:text-gold">
                     <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                               d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
@@ -173,14 +173,14 @@
                     Simulador "E se?"
                 </a>
                 <a href="/scoring/novos"
-                   class="inline-flex items-center gap-2 rounded-lg border border-line px-5 py-2.5 font-semibold text-text transition hover:border-cold hover:text-cold">
+                   class="inline-flex items-center justify-center gap-2 rounded-lg border border-line px-5 py-2.5 font-semibold text-text transition hover:border-cold hover:text-cold">
                     <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
                     </svg>
                     Pontuar leads novos
                 </a>
                 <button hx-post="/scoring/run" hx-target="#scores" hx-swap="innerHTML" hx-indicator="#scoring-spinner"
-                        class="inline-flex items-center gap-2 rounded-lg bg-hot px-5 py-2.5 font-semibold text-white transition hover:bg-hot/90">
+                        class="inline-flex items-center justify-center gap-2 rounded-lg bg-hot px-5 py-2.5 font-semibold text-white transition hover:bg-hot/90">
                     <svg id="scoring-spinner" class="htmx-indicator h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
                         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.37 0 0 5.37 0 12h4z"></path>
